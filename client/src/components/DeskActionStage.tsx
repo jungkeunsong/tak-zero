@@ -1,6 +1,29 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import type { ChallengeId } from '@shared/challenges';
 import { comicSound } from '../utils/sound';
+import {
+  OpenCanProp,
+  PeelPostitProp,
+  PowerStripProp,
+  StopAlarmProp,
+  SweepEraserProp,
+} from './props/DeskPlusProps';
+import {
+  CrackEggProp,
+  CupRamenProp,
+  PeelBananaProp,
+  PokeStrawProp,
+  TwistCapProp,
+} from './props/SnackProps';
+import {
+  BillEnvelopeProp,
+  ClickPenHardProp,
+  DipTeabagProp,
+  FoldBillHardProp,
+  PlugUsbProp,
+  RamenSoupProp,
+  SwatMosquitoHardProp,
+} from './props/ComboHardProps';
 
 interface DeskActionStageProps {
   challengeId: ChallengeId;
@@ -17,21 +40,37 @@ export function DeskActionStage({
 }: DeskActionStageProps) {
   return (
     <div className={`desk-prop-stage ${active ? 'is-live' : ''} ${completed ? 'is-done' : ''}`}>
-      {challengeId === 'fold_bill' && (
-        <FoldBillProp active={active} completed={completed} onComplete={onComplete} />
-      )}
-      {challengeId === 'pull_tissue' && (
-        <PullTissueProp active={active} completed={completed} onComplete={onComplete} />
-      )}
-      {challengeId === 'click_pen' && (
-        <ClickPenProp active={active} completed={completed} onComplete={onComplete} />
-      )}
-      {challengeId === 'cap_pen' && (
-        <CapPenProp active={active} completed={completed} onComplete={onComplete} />
-      )}
-      {challengeId === 'swat_mosquito' && (
-        <SwatMosquitoProp active={active} completed={completed} onComplete={onComplete} />
-      )}
+      {/* Pack 1: Desk Basic */}
+      {challengeId === 'fold_bill' && <FoldBillProp active={active} completed={completed} onComplete={onComplete} />}
+      {challengeId === 'pull_tissue' && <PullTissueProp active={active} completed={completed} onComplete={onComplete} />}
+      {challengeId === 'click_pen' && <ClickPenProp active={active} completed={completed} onComplete={onComplete} />}
+      {challengeId === 'cap_pen' && <CapPenProp active={active} completed={completed} onComplete={onComplete} />}
+      {challengeId === 'swat_mosquito' && <SwatMosquitoProp active={active} completed={completed} onComplete={onComplete} />}
+
+      {/* Pack 2: Desk Plus */}
+      {challengeId === 'open_can' && <OpenCanProp active={active} completed={completed} onComplete={onComplete} />}
+      {challengeId === 'power_strip' && <PowerStripProp active={active} completed={completed} onComplete={onComplete} />}
+      {challengeId === 'stop_alarm' && <StopAlarmProp active={active} completed={completed} onComplete={onComplete} />}
+      {challengeId === 'peel_postit' && <PeelPostitProp active={active} completed={completed} onComplete={onComplete} />}
+      {challengeId === 'sweep_eraser' && <SweepEraserProp active={active} completed={completed} onComplete={onComplete} />}
+
+      {/* Pack 3: Convenience Store / Snack */}
+      {challengeId === 'cup_ramen' && <CupRamenProp active={active} completed={completed} onComplete={onComplete} />}
+      {challengeId === 'poke_straw' && <PokeStrawProp active={active} completed={completed} onComplete={onComplete} />}
+      {challengeId === 'twist_cap' && <TwistCapProp active={active} completed={completed} onComplete={onComplete} />}
+      {challengeId === 'peel_banana' && <PeelBananaProp active={active} completed={completed} onComplete={onComplete} />}
+      {challengeId === 'crack_egg' && <CrackEggProp active={active} completed={completed} onComplete={onComplete} />}
+
+      {/* Pack 4: 2-Step Combos */}
+      {challengeId === 'plug_usb' && <PlugUsbProp active={active} completed={completed} onComplete={onComplete} />}
+      {challengeId === 'bill_envelope' && <BillEnvelopeProp active={active} completed={completed} onComplete={onComplete} />}
+      {challengeId === 'dip_teabag' && <DipTeabagProp active={active} completed={completed} onComplete={onComplete} />}
+      {challengeId === 'ramen_soup' && <RamenSoupProp active={active} completed={completed} onComplete={onComplete} />}
+
+      {/* Pack 5: Hard Variants */}
+      {challengeId === 'click_pen_hard' && <ClickPenHardProp active={active} completed={completed} onComplete={onComplete} />}
+      {challengeId === 'swat_mosquito_hard' && <SwatMosquitoHardProp active={active} completed={completed} onComplete={onComplete} />}
+      {challengeId === 'fold_bill_hard' && <FoldBillHardProp active={active} completed={completed} onComplete={onComplete} />}
     </div>
   );
 }

@@ -1,0 +1,1198 @@
+/* Pack Switcher in 22-Event Practice Browser */
+.practice-browser {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.pack-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.pack-tab-btn {
+  border: 1.5px solid hsl(30, 18%, 74%);
+  background: var(--bg-desk-mat);
+  color: var(--ink-soft);
+  font-size: 0.74rem;
+  font-weight: 800;
+  padding: 4px 9px;
+  border-radius: 8px;
+}
+
+.pack-tab-btn.is-active {
+  background: var(--ink);
+  color: white;
+  border-color: var(--ink);
+}
+
+/* Common Helpers for New Props */
+.prop-stack-center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  gap: 10px;
+}
+
+.step-pill-row {
+  display: inline-flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.step-badge {
+  font-size: 0.72rem;
+  font-weight: 800;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1.5px solid hsl(30, 18%, 74%);
+  background: var(--surface-cream);
+  color: var(--ink-soft);
+}
+
+.step-badge.is-now {
+  background: var(--sunny);
+  border-color: var(--ink);
+  color: var(--ink);
+}
+
+.step-badge.is-done {
+  background: var(--mint-soft);
+  border-color: var(--mint);
+  color: var(--mint);
+}
+
+.inline-wrong-chip {
+  background: var(--danger);
+  color: white;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-size: 0.8rem;
+  font-weight: 900;
+}
+
+/* 6. Open Can */
+.can-scene {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.can-fizz-cloud {
+  position: absolute;
+  top: -32px;
+  display: flex;
+  gap: 6px;
+  font-size: 0.86rem;
+  font-weight: 900;
+  color: var(--sky);
+  animation: toast-pop 280ms ease-out;
+}
+
+.can-top-lid {
+  width: 122px;
+  height: 36px;
+  background: #e2e8f0;
+  border: 3px solid var(--ink);
+  border-bottom: none;
+  border-radius: 26px 26px 4px 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  perspective: 400px;
+}
+
+.can-hole {
+  width: 28px;
+  height: 14px;
+  border-radius: 999px;
+  background: #cbd5e1;
+  border: 2px solid var(--ink);
+}
+
+.can-hole.is-open {
+  background: var(--ink);
+}
+
+.can-pull-tab {
+  position: absolute;
+  top: -10px;
+  background: var(--sunny);
+  border: 2.5px solid var(--ink);
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-size: 0.78rem;
+  font-weight: 900;
+  box-shadow: 0 3px 0 var(--ink);
+}
+
+.can-body {
+  width: 132px;
+  height: 122px;
+  background: linear-gradient(135deg, #e53935 0%, #c62828 100%);
+  border: 3px solid var(--ink);
+  border-radius: 10px 10px 18px 18px;
+  box-shadow: 5px 5px 0 var(--ink);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  color: white;
+}
+
+.can-stripe {
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  font-weight: 800;
+  background: var(--ink);
+  color: var(--sunny);
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+.can-brand {
+  font-family: var(--font-display);
+  font-size: 1.15rem;
+  font-weight: 900;
+}
+
+/* 7. Power Strip */
+.power-strip-body {
+  position: relative;
+  display: flex;
+  gap: 14px;
+  padding: 16px 22px;
+  background: #f8fafc;
+  border: 3px solid var(--ink);
+  border-radius: 18px;
+  box-shadow: 6px 6px 0 var(--ink);
+}
+
+.power-cord {
+  position: absolute;
+  left: -34px;
+  top: 50%;
+  width: 34px;
+  height: 10px;
+  transform: translateY(-50%);
+  background: #475569;
+  border: 2.5px solid var(--ink);
+  border-right: none;
+  border-radius: 6px 0 0 6px;
+}
+
+.power-outlet {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.outlet-holes {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: #e2e8f0;
+  border: 2.5px solid var(--ink);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+.outlet-holes span {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ink);
+}
+
+.rocker-switch {
+  width: 58px;
+  height: 36px;
+  border: 2.5px solid var(--ink);
+  border-radius: 8px;
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  font-weight: 900;
+  touch-action: manipulation;
+}
+
+.rocker-switch.is-on {
+  background: #ff4d4f;
+  color: white;
+  box-shadow: 0 3px 0 var(--ink);
+}
+
+.rocker-switch.is-off {
+  background: #cbd5e1;
+  color: var(--ink-soft);
+  transform: translateY(2px);
+}
+
+/* 8. Morning Alarm */
+.phone-alarm-card {
+  width: 280px;
+  background: #1e242b;
+  color: white;
+  border: 3px solid var(--ink);
+  border-radius: 22px;
+  padding: 16px;
+  box-shadow: 6px 6px 0 var(--ink);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.phone-alarm-card.is-ringing {
+  animation: alarm-vibrate 180ms linear infinite;
+}
+
+@keyframes alarm-vibrate {
+  0%,
+  100% {
+    transform: translateX(0) rotate(0deg);
+  }
+  25% {
+    transform: translateX(-3px) rotate(-1.5deg);
+  }
+  75% {
+    transform: translateX(3px) rotate(1.5deg);
+  }
+}
+
+.phone-time-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.phone-bell {
+  font-size: 1.4rem;
+}
+
+.phone-clock {
+  font-family: var(--font-mono);
+  font-size: 1.8rem;
+  font-weight: 900;
+  color: var(--sunny);
+}
+
+.phone-badge {
+  font-size: 0.72rem;
+  font-weight: 800;
+  background: var(--coral);
+  padding: 3px 8px;
+  border-radius: 999px;
+}
+
+.alarm-slider-track {
+  position: relative;
+  height: 48px;
+  background: #333c47;
+  border: 2px solid #000;
+  border-radius: 999px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+}
+
+.alarm-slider-label {
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: #cbd5e1;
+  pointer-events: none;
+}
+
+.alarm-slider-thumb {
+  position: absolute;
+  left: 4px;
+  width: 44px;
+  height: 38px;
+  border-radius: 999px;
+  background: var(--coral);
+  border: 2px solid #000;
+  color: white;
+  font-weight: 900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: none;
+  cursor: grab;
+}
+
+.alarm-slider-thumb.is-off {
+  background: var(--mint-bright);
+}
+
+/* 9. Peel Post-it */
+.postit-pad {
+  position: relative;
+  width: 164px;
+  height: 152px;
+}
+
+.postit-under {
+  position: absolute;
+  inset: 6px 0 0 6px;
+  background: #fde047;
+  border: 3px solid var(--ink);
+  border-radius: 6px;
+  box-shadow: 4px 4px 0 var(--ink);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: var(--ink-soft);
+}
+
+.postit-top-sheet {
+  position: absolute;
+  inset: 0 6px 6px 0;
+  background: #fef08a;
+  border: 3px solid var(--ink);
+  border-radius: 6px 6px 26px 6px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  transition: transform 60ms linear;
+}
+
+.postit-glue {
+  height: 10px;
+  background: rgba(234, 179, 8, 0.35);
+  border-radius: 4px;
+}
+
+.postit-text {
+  font-size: 0.94rem;
+  font-weight: 900;
+}
+
+.postit-sub {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--ink-soft);
+}
+
+.postit-curl {
+  align-self: flex-end;
+  font-size: 0.74rem;
+  font-weight: 900;
+  background: var(--coral);
+  color: white;
+  border: 2px solid var(--ink);
+  padding: 2px 7px;
+  border-radius: 8px;
+}
+
+/* 10. Sweep Eraser Crumbs */
+.sweep-arena {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: grab;
+}
+
+.eraser-block {
+  position: absolute;
+  left: 14px;
+  top: 14px;
+  width: 72px;
+  height: 36px;
+  background: linear-gradient(90deg, #fff 0 32%, #1d4ed8 32% 66%, #111 66% 100%);
+  border: 2.5px solid var(--ink);
+  border-radius: 6px;
+  box-shadow: 3px 3px 0 var(--ink);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.eraser-block span {
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+  font-weight: 900;
+  color: white;
+  background: rgba(0, 0, 0, 0.55);
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+
+.eraser-crumb {
+  position: absolute;
+  width: 28px;
+  height: 14px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  border: 2.5px solid var(--ink);
+  box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.25);
+  transition: transform 200ms ease, opacity 200ms ease;
+}
+
+.eraser-crumb.is-gone {
+  opacity: 0;
+  transform: translate(80px, -40px) scale(0.3) !important;
+}
+
+/* 11. Cup Ramen Lid */
+.ramen-cup-top {
+  position: relative;
+  width: 176px;
+  height: 176px;
+  perspective: 700px;
+}
+
+.ramen-noodle-bed {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: #fde68a;
+  border: 4px solid var(--ink);
+  box-shadow: 5px 5px 0 var(--ink);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+
+.ramen-noodle-bed span {
+  font-size: 2.4rem;
+}
+
+.ramen-noodle-bed strong {
+  font-size: 0.8rem;
+  font-weight: 900;
+}
+
+.ramen-foil-lid {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: linear-gradient(160deg, #ff6b4a 0%, #e53935 100%);
+  border: 4px solid var(--ink);
+  transform-origin: top center;
+  transition: transform 60ms linear;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: 20px 10px 14px;
+  color: white;
+}
+
+.ramen-lid-title {
+  font-size: 1rem;
+  font-weight: 900;
+}
+
+.ramen-lid-line {
+  font-size: 0.7rem;
+  font-weight: 800;
+  color: var(--sunny);
+}
+
+.ramen-lid-tab {
+  background: var(--sunny);
+  color: var(--ink);
+  border: 2px solid var(--ink);
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 900;
+}
+
+/* 12. Poke Straw */
+.yogurt-scene {
+  position: relative;
+  height: 184px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.straw-stick {
+  position: absolute;
+  top: 0;
+  width: 14px;
+  height: 82px;
+  background: repeating-linear-gradient(45deg, #fff, #fff 6px, #ff5c39 6px, #ff5c39 12px);
+  border: 2.5px solid var(--ink);
+  border-radius: 6px;
+  z-index: 4;
+  display: flex;
+  justify-content: center;
+}
+
+.straw-hint {
+  position: absolute;
+  top: -12px;
+  left: 18px;
+  white-space: nowrap;
+  background: var(--sunny);
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 0.74rem;
+  font-weight: 900;
+}
+
+.yogurt-bottle {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  z-index: 2;
+}
+
+.yogurt-foil {
+  width: 64px;
+  height: 12px;
+  background: #ff5c39;
+  border: 2.5px solid var(--ink);
+  border-radius: 6px 6px 2px 2px;
+}
+
+.yogurt-foil.is-poked {
+  background: var(--mint-bright);
+}
+
+.yogurt-neck {
+  width: 52px;
+  height: 18px;
+  background: #fff4e0;
+  border-left: 2.5px solid var(--ink);
+  border-right: 2.5px solid var(--ink);
+}
+
+.yogurt-body {
+  width: 78px;
+  height: 76px;
+  background: #fde8c8;
+  border: 3px solid var(--ink);
+  border-radius: 14px 14px 12px 12px;
+  box-shadow: 4px 4px 0 var(--ink);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.82rem;
+  font-weight: 900;
+  color: #b45309;
+}
+
+/* 13. Twist Bottle Cap */
+.bottle-scene {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.bottle-cap-top {
+  width: 74px;
+  height: 36px;
+  background: #22c55e;
+  border: 3px solid var(--ink);
+  border-radius: 10px 10px 4px 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  transition: transform 90ms ease;
+  z-index: 3;
+}
+
+.cap-ridges {
+  position: absolute;
+  inset: 0;
+  opacity: 0.25;
+  background-image: repeating-linear-gradient(90deg, #000 0 3px, transparent 3px 9px);
+}
+
+.cap-text {
+  position: relative;
+  font-size: 0.74rem;
+  font-weight: 900;
+  color: white;
+}
+
+.bottle-neck {
+  width: 54px;
+  height: 22px;
+  background: #dcfce7;
+  border-left: 3px solid var(--ink);
+  border-right: 3px solid var(--ink);
+}
+
+.bottle-shoulders {
+  width: 146px;
+  height: 92px;
+  background: linear-gradient(180deg, #bbf7d0 0%, #86efac 100%);
+  border: 3px solid var(--ink);
+  border-radius: 26px 26px 14px 14px;
+  box-shadow: 5px 5px 0 var(--ink);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px;
+}
+
+.twist-progress-bar {
+  width: 100%;
+  height: 10px;
+  background: white;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.twist-progress-bar div {
+  height: 100%;
+  background: var(--coral);
+}
+
+/* 14. Peel Banana */
+.banana-scene {
+  position: relative;
+  width: 190px;
+  height: 158px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.banana-fruit {
+  width: 72px;
+  height: 136px;
+  background: #fef9c3;
+  border: 3px solid var(--ink);
+  border-radius: 36px 36px 20px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.8rem;
+  font-weight: 900;
+  text-align: center;
+}
+
+.banana-peel {
+  position: absolute;
+  top: 10px;
+  width: 64px;
+  height: 118px;
+  background: #facc15;
+  border: 3px solid var(--ink);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.72rem;
+  font-weight: 900;
+  touch-action: none;
+  cursor: grab;
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.banana-peel--left {
+  left: 28px;
+  border-radius: 32px 6px 14px 32px;
+  transform-origin: bottom right;
+}
+
+.banana-peel--right {
+  right: 28px;
+  border-radius: 6px 32px 32px 14px;
+  transform-origin: bottom left;
+}
+
+.banana-peel--left.is-peeled {
+  transform: rotate(-102deg) translateY(18px);
+}
+
+.banana-peel--right.is-peeled {
+  transform: rotate(102deg) translateY(18px);
+}
+
+/* 15. Crack Egg */
+.egg-stage-btn {
+  border: none;
+  background: transparent;
+  padding: 0;
+  touch-action: manipulation;
+}
+
+.whole-egg {
+  position: relative;
+  width: 114px;
+  height: 146px;
+  background: radial-gradient(circle at 32% 28%, #fff, #f6e0c8);
+  border: 3.5px solid var(--ink);
+  border-radius: 50% 50% 48% 48% / 60% 60% 40% 40%;
+  box-shadow: 5px 5px 0 var(--ink);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.whole-egg.crack-lv-1 {
+  transform: rotate(-4deg);
+}
+
+.whole-egg.crack-lv-2 {
+  transform: rotate(5deg) scale(1.04);
+}
+
+.egg-crack-mark {
+  font-size: 0.92rem;
+  font-weight: 900;
+  background: var(--sunny);
+  border: 2px solid var(--ink);
+  padding: 2px 9px;
+  border-radius: 999px;
+  z-index: 2;
+}
+
+.crack-line {
+  position: absolute;
+  height: 3px;
+  background: var(--ink);
+}
+
+.crack-line--1 {
+  width: 44px;
+  top: 42%;
+  left: 14%;
+  transform: rotate(22deg);
+}
+
+.crack-line--2 {
+  width: 52px;
+  top: 56%;
+  right: 12%;
+  transform: rotate(-28deg);
+}
+
+.egg-white {
+  width: 176px;
+  height: 132px;
+  background: white;
+  border: 3.5px solid var(--ink);
+  border-radius: 56% 44% 52% 48% / 48% 58% 42% 52%;
+  box-shadow: 5px 5px 0 var(--ink);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation: scene-slam 260ms ease;
+}
+
+.egg-yolk {
+  width: 66px;
+  height: 66px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 32% 30%, #fde047, #f59e0b);
+  border: 3px solid var(--ink);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1rem;
+  font-weight: 900;
+}
+
+/* 16. Plug USB */
+.usb-arena {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 56px;
+  height: 112px;
+}
+
+.usb-port {
+  width: 82px;
+  height: 70px;
+  background: #334155;
+  color: white;
+  border: 3px solid var(--ink);
+  border-radius: 12px;
+  box-shadow: 4px 4px 0 var(--ink);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  font-weight: 900;
+}
+
+.usb-port.is-connected {
+  background: var(--mint-bright);
+}
+
+.usb-port-slot {
+  width: 44px;
+  height: 14px;
+  background: #0f172a;
+  border-radius: 4px;
+}
+
+.usb-stick {
+  display: flex;
+  align-items: center;
+  touch-action: none;
+  cursor: grab;
+  transition: transform 90ms ease;
+}
+
+.usb-metal-head {
+  width: 34px;
+  height: 36px;
+  background: #cbd5e1;
+  border: 3px solid var(--ink);
+  border-right: none;
+  border-radius: 6px 0 0 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.usb-metal-hole {
+  width: 12px;
+  height: 12px;
+  background: var(--ink);
+  border-radius: 2px;
+}
+
+.usb-plastic-body {
+  width: 128px;
+  height: 50px;
+  border: 3px solid var(--ink);
+  border-radius: 0 12px 12px 0;
+  box-shadow: 4px 4px 0 var(--ink);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.8rem;
+  font-weight: 900;
+}
+
+.usb-stick.is-upsidedown .usb-plastic-body {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.usb-stick.is-rightside .usb-plastic-body {
+  background: var(--sky);
+  color: white;
+}
+
+/* 17. Bill to Envelope */
+.envelope-arena {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 36px;
+  height: 120px;
+}
+
+.mini-bill-draggable {
+  touch-action: none;
+  cursor: grab;
+  z-index: 4;
+  transition: opacity 180ms ease;
+}
+
+.mini-bill-open {
+  display: flex;
+  align-items: center;
+  width: 146px;
+  height: 76px;
+  background: #a7e3b0;
+  border: 3px solid var(--ink);
+  border-radius: 10px;
+  box-shadow: 3px 3px 0 var(--ink);
+  padding: 8px;
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  font-weight: 900;
+  perspective: 500px;
+}
+
+.mini-bill-flap {
+  background: var(--sunny);
+  border: 2px solid var(--ink);
+  border-radius: 6px;
+  padding: 4px 6px;
+  font-size: 0.72rem;
+  transform-origin: left center;
+}
+
+.mini-bill-folded {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 82px;
+  height: 76px;
+  background: #86efac;
+  border: 3px solid var(--ink);
+  border-radius: 10px;
+  box-shadow: 4px 4px 0 var(--ink);
+  font-size: 0.84rem;
+  font-weight: 900;
+}
+
+.cash-envelope {
+  position: relative;
+  width: 148px;
+  height: 92px;
+  background: #fffbeb;
+  border: 3px solid var(--ink);
+  border-radius: 10px;
+  box-shadow: 5px 5px 0 var(--ink);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-bottom: 14px;
+  font-size: 0.86rem;
+}
+
+.cash-envelope.is-filled {
+  background: var(--mint-soft);
+}
+
+.envelope-flap {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 44px;
+  border-bottom: 2.5px solid var(--ink);
+  background: #fef3c7;
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+}
+
+/* 18. Dip Teabag */
+.teabag-scene {
+  position: relative;
+  height: 170px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.teabag-assembly {
+  position: absolute;
+  top: 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  z-index: 4;
+}
+
+.teabag-tag {
+  background: var(--coral);
+  color: white;
+  border: 2px solid var(--ink);
+  border-radius: 6px;
+  padding: 1px 7px;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 900;
+}
+
+.teabag-string {
+  width: 2.5px;
+  height: 22px;
+  background: var(--ink);
+}
+
+.teabag-pouch {
+  width: 56px;
+  height: 44px;
+  background: #fff8eb;
+  border: 2.5px solid var(--ink);
+  border-radius: 8px 8px 14px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.72rem;
+  font-weight: 900;
+}
+
+.tea-mug {
+  position: relative;
+  width: 122px;
+  height: 82px;
+  background: white;
+  border: 3px solid var(--ink);
+  border-radius: 8px 8px 24px 24px;
+  box-shadow: 4px 4px 0 var(--ink);
+  overflow: hidden;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-bottom: 10px;
+}
+
+.tea-liquid {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 62%;
+  transition: background-color 180ms ease;
+}
+
+.tea-mug-label {
+  position: relative;
+  font-size: 0.76rem;
+  font-weight: 900;
+  background: rgba(255, 255, 255, 0.85);
+  padding: 1px 7px;
+  border-radius: 999px;
+}
+
+/* 19. Ramen Soup */
+.soup-arena {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 48px;
+  height: 128px;
+}
+
+.soup-packet {
+  position: relative;
+  width: 96px;
+  height: 112px;
+  background: linear-gradient(150deg, #ef4444 0%, #b91c1c 100%);
+  color: white;
+  border: 3px solid var(--ink);
+  border-radius: 10px;
+  box-shadow: 4px 4px 0 var(--ink);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  font-size: 0.82rem;
+  touch-action: none;
+  cursor: grab;
+  z-index: 4;
+}
+
+.soup-tear-top {
+  position: absolute;
+  top: -3px;
+  left: -3px;
+  right: -3px;
+  height: 28px;
+  background: var(--sunny);
+  color: var(--ink);
+  border: 3px solid var(--ink);
+  border-bottom: 2px dashed var(--ink);
+  border-radius: 8px 8px 0 0;
+  font-size: 0.72rem;
+  font-weight: 900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 140ms ease, opacity 140ms ease;
+}
+
+.soup-bowl {
+  position: relative;
+  width: 138px;
+  height: 92px;
+  background: #fef3c7;
+  border: 3px solid var(--ink);
+  border-radius: 14px 14px 44px 44px;
+  box-shadow: 5px 5px 0 var(--ink);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.82rem;
+}
+
+.soup-bowl.is-seasoned {
+  background: #fecaca;
+}
+
+.soup-bowl span {
+  font-size: 1.8rem;
+}
+
+.soup-powder-fall {
+  position: absolute;
+  top: -18px;
+  color: #dc2626;
+  font-size: 1.2rem;
+  font-weight: 900;
+  letter-spacing: 0.2em;
+}
+
+/* 20 & 22. Hard Variants Extras */
+.pen-knock-btn--hard {
+  background: var(--coral);
+  color: white;
+}
+
+.pen-body--hard {
+  background: #1e293b;
+}
+
+.bill-half--gold,
+.bill-face--gold {
+  background: linear-gradient(135deg, #fef08a 0%, #facc15 100%) !important;
+}
+
+.bill-vertical-scene {
+  width: 158px;
+  height: 142px;
+  display: flex;
+  flex-direction: column;
+  perspective: 700px;
+}
+
+.bill-v-half {
+  width: 100%;
+  height: 50%;
+  border: 3px solid var(--ink);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 900;
+}
+
+.bill-v-half--top {
+  background: #fde047;
+  border-bottom: 2px dashed var(--ink);
+  border-radius: 12px 12px 0 0;
+  font-size: 0.96rem;
+}
+
+.bill-v-half--bottom {
+  background: #facc15;
+  border-top: none;
+  border-radius: 0 0 12px 12px;
+  transform-origin: top center;
+  transition: transform 60ms linear;
+  font-size: 0.82rem;
+}

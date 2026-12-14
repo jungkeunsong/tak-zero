@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import type { AddressInfo } from 'node:net';
 import test from 'node:test';
 import {
+  CHALLENGES,
+  CHALLENGE_LIST,
   getDailyChallengeId,
   getWeeklyRelayOrder,
   recognizeCeremonyShape,
@@ -70,7 +72,9 @@ test('1-Stroke Ceremony Shape Recognizer accurately classifies all 6 shapes + em
   assert.equal(recognizeCeremonyShape(makeLightningStroke()), 'lightning');
 });
 
-test('KST daily challenge rotates deterministically and resets cleanly at 00:00 KST', () => {
+test('22 challenges roster and balanced 5-pack Weekly Relay + KST midnight resets', () => {
+  assert.equal(CHALLENGE_LIST.length, 22);
+
   const beforeMidnight = Date.parse('2026-12-13T14:59:59.000Z');
   const afterMidnight = Date.parse('2026-12-13T15:00:00.000Z');
 
@@ -85,9 +89,13 @@ test('KST daily challenge rotates deterministically and resets cleanly at 00:00 
   assert.notEqual(w1.periodKey, w2.periodKey);
   assert.equal(w2.previousPeriodKey, w1.periodKey);
 
+  // Weekly relay must pick 1 challenge from each of the 5 packs
   const relay = getWeeklyRelayOrder(w2.periodKey);
   assert.equal(relay.length, 5);
-  assert.equal(new Set(relay).size, 5);
+  assert.deepEqual(
+    relay.map((id) => CHALLENGES[id].pack),
+    ['desk', 'desk_plus', 'snack', 'combo', 'hard'],
+  );
   assert.ok(getDailyChallengeId(d2.periodKey));
 });
 
@@ -136,7 +144,14 @@ test('Daily Time Attack, Weekly 5-Event Relay, Stroke Verification, and Anti-che
       body: JSON.stringify({
         runId: dailySession.runId,
         nickname: '합체소환사',
-        stages: [{ challengeId: dailyChallenge, actionCompletedAtMs: 310, stopAtMs: 428, actionCount: 3 }],
+        stages: [
+          {
+            challengeId: dailyChallenge,
+            actionCompletedAtMs: 310,
+            stopAtMs: 428,
+            actionCount: CHALLENGES[dailyChallenge].minActionCount ?? 1,
+          },
+        ],
         ceremonyStrokes: [makeCircleStroke(1), makeCaretStroke(), makeLightningStroke()],
       }),
     });
@@ -164,7 +179,7 @@ test('Daily Time Attack, Weekly 5-Event Relay, Stroke Verification, and Anti-che
       challengeId: id,
       actionCompletedAtMs: 420,
       stopAtMs: 580,
-      actionCount: 3,
+      actionCount: CHALLENGES[id].minActionCount ?? 1,
     }));
 
     fakeNowMs += 6000;

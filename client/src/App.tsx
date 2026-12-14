@@ -2,10 +2,14 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import {
   CHALLENGES,
   CHALLENGE_LIST,
+  PACK_META,
+  PACK_ORDER,
   calculateStageSpeedScore,
   evaluateCeremonyShapes,
+  getChallengesByPack,
   type CeremonyShape,
   type ChallengeId,
+  type ChallengePack,
   type GameMode,
   type StageRunPayload,
   type StrokePoint,
@@ -33,7 +37,8 @@ const NICK_KEY = 'takzero_nickname';
 export default function App() {
   const [today, setToday] = useState<TodayResponse | null>(null);
   const [playTab, setPlayTab] = useState<PlayTab>('daily_time_attack');
-  const [practiceChallenge, setPracticeChallenge] = useState<ChallengeId>('fold_bill');
+  const [practicePack, setPracticePack] = useState<ChallengePack>('desk_plus');
+  const [practiceChallenge, setPracticeChallenge] = useState<ChallengeId>('open_can');
   const [muted, setMuted] = useState(() => comicSound.isMuted());
 
   // Run & Stage state
@@ -345,7 +350,7 @@ export default function App() {
             className={`mode-tab ${playTab === 'practice' ? 'is-active' : ''}`}
             onClick={() => handleTabChange('practice')}
           >
-            5종 맛보기
+            22종 연습
           </button>
         </nav>
 
@@ -364,23 +369,48 @@ export default function App() {
         <section className="desk-column" aria-label="스톱워치 챌린지 책상">
           <div className="challenge-header-card">
             {playTab === 'practice' ? (
-              <div className="practice-picker" role="tablist" aria-label="연습 종목 선택">
-                {CHALLENGE_LIST.map((id) => (
-                  <button
-                    key={id}
-                    id={`practice-pick-${id}`}
-                    type="button"
-                    role="tab"
-                    aria-selected={practiceChallenge === id}
-                    className={`practice-chip ${practiceChallenge === id ? 'is-active' : ''}`}
-                    onClick={() => {
-                      setPracticeChallenge(id);
-                      resetToReady();
-                    }}
-                  >
-                    {CHALLENGES[id].shortTitle}
-                  </button>
-                ))}
+              <div className="practice-browser">
+                <div className="pack-tabs" role="tablist" aria-label="종목 팩 선택">
+                  {PACK_ORDER.map((pack) => {
+                    const count = getChallengesByPack(pack).length;
+                    return (
+                      <button
+                        key={pack}
+                        id={`pack-tab-${pack}`}
+                        type="button"
+                        role="tab"
+                        aria-selected={practicePack === pack}
+                        className={`pack-tab-btn ${practicePack === pack ? 'is-active' : ''}`}
+                        onClick={() => {
+                          setPracticePack(pack);
+                          const firstInPack = getChallengesByPack(pack)[0];
+                          if (firstInPack) setPracticeChallenge(firstInPack);
+                          resetToReady();
+                        }}
+                      >
+                        {PACK_META[pack].emoji} {PACK_META[pack].label} ({count})
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="practice-picker" role="tablist" aria-label="연습 종목 선택">
+                  {getChallengesByPack(practicePack).map((id) => (
+                    <button
+                      key={id}
+                      id={`practice-pick-${id}`}
+                      type="button"
+                      role="tab"
+                      aria-selected={practiceChallenge === id}
+                      className={`practice-chip ${practiceChallenge === id ? 'is-active' : ''}`}
+                      onClick={() => {
+                        setPracticeChallenge(id);
+                        resetToReady();
+                      }}
+                    >
+                      {CHALLENGES[id].shortTitle}
+                    </button>
+                  ))}
+                </div>
               </div>
             ) : playTab === 'weekly_relay' ? (
               <div className="relay-steps" aria-label="주간 5종 릴레이 진행">
@@ -403,7 +433,9 @@ export default function App() {
               </div>
             ) : (
               <div className="daily-callout">
-                <span className="callout-badge">오늘의 공식 종목 · 0.001초 랭킹</span>
+                <span className="callout-badge">
+                  오늘의 공식 종목 · {activeChallenge.difficulty}
+                </span>
                 <div className="callout-main">
                   <strong className="callout-title">{activeChallenge.title}</strong>
                   <span className="callout-hint">{activeChallenge.gestureHint}</span>

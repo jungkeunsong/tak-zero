@@ -9,30 +9,68 @@ export { compactStroke, recognizeCeremonyShape } from './shapeRecognizer.ts';
 
 export type GameMode = 'daily_time_attack' | 'weekly_relay';
 
+export type ChallengePack = 'desk' | 'desk_plus' | 'snack' | 'combo' | 'hard';
+
 export type ChallengeId =
+  // Pack 1: Desk Basic (5)
   | 'fold_bill'
   | 'pull_tissue'
   | 'click_pen'
   | 'cap_pen'
-  | 'swat_mosquito';
+  | 'swat_mosquito'
+  // Pack 2: Desk Plus (5)
+  | 'open_can'
+  | 'power_strip'
+  | 'stop_alarm'
+  | 'peel_postit'
+  | 'sweep_eraser'
+  // Pack 3: Convenience Store / Snack (5)
+  | 'cup_ramen'
+  | 'poke_straw'
+  | 'twist_cap'
+  | 'peel_banana'
+  | 'crack_egg'
+  // Pack 4: 2-Step Combos (4)
+  | 'plug_usb'
+  | 'bill_envelope'
+  | 'dip_teabag'
+  | 'ramen_soup'
+  // Pack 5: Hard Variants (3)
+  | 'click_pen_hard'
+  | 'swat_mosquito_hard'
+  | 'fold_bill_hard';
 
 export type CeremonyTier = 'shy' | 'smug' | 'hype' | 'legend';
 
 export interface ChallengeDef {
   id: ChallengeId;
+  pack: ChallengePack;
   title: string;
   shortTitle: string;
   gestureHint: string;
   instruction: string;
-  difficulty: '초간단' | '간단';
+  difficulty: '초간단' | '간단' | '2단 콤보' | '하드';
   minPlausibleMs: number;
   parMs: number;
   maxStageMs: number;
+  minActionCount?: number;
 }
 
+export const PACK_META: Record<ChallengePack, { label: string; emoji: string }> = {
+  desk: { label: '책상 기본', emoji: '📝' },
+  desk_plus: { label: '책상 확장', emoji: '⏰' },
+  snack: { label: '편의점 간식', emoji: '🍜' },
+  combo: { label: '2단 콤보', emoji: '🔌' },
+  hard: { label: '하드 변형', emoji: '🔥' },
+};
+
+export const PACK_ORDER: ChallengePack[] = ['desk', 'desk_plus', 'snack', 'combo', 'hard'];
+
 export const CHALLENGES: Record<ChallengeId, ChallengeDef> = {
+  // 1. Desk Basic
   fold_bill: {
     id: 'fold_bill',
+    pack: 'desk',
     title: '지폐 반 접기',
     shortTitle: '지폐 접기',
     gestureHint: '오른쪽 → 왼쪽 휙!',
@@ -44,6 +82,7 @@ export const CHALLENGES: Record<ChallengeId, ChallengeDef> = {
   },
   pull_tissue: {
     id: 'pull_tissue',
+    pack: 'desk',
     title: '휴지 한 장 쏙 뽑기',
     shortTitle: '휴지 뽑기',
     gestureHint: '위로 휙! 뽑기',
@@ -55,6 +94,7 @@ export const CHALLENGES: Record<ChallengeId, ChallengeDef> = {
   },
   click_pen: {
     id: 'click_pen',
+    pack: 'desk',
     title: '볼펜 딸깍 3연타',
     shortTitle: '볼펜 3연타',
     gestureHint: '버튼 광속 3연타!',
@@ -63,9 +103,11 @@ export const CHALLENGES: Record<ChallengeId, ChallengeDef> = {
     minPlausibleMs: 160,
     parMs: 750,
     maxStageMs: 25_000,
+    minActionCount: 3,
   },
   cap_pen: {
     id: 'cap_pen',
+    pack: 'desk',
     title: '펜 뚜껑 딱 꽂기',
     shortTitle: '뚜껑 꽂기',
     gestureHint: '뚜껑을 펜 끝에 드래그!',
@@ -77,6 +119,7 @@ export const CHALLENGES: Record<ChallengeId, ChallengeDef> = {
   },
   swat_mosquito: {
     id: 'swat_mosquito',
+    pack: 'desk',
     title: '모기 한 방 잡기',
     shortTitle: '모기 잡기',
     gestureHint: '날아다니는 모기 짝!',
@@ -86,15 +129,236 @@ export const CHALLENGES: Record<ChallengeId, ChallengeDef> = {
     parMs: 950,
     maxStageMs: 25_000,
   },
+
+  // 2. Desk Plus
+  open_can: {
+    id: 'open_can',
+    pack: 'desk_plus',
+    title: '캔 음료 치익! 따기',
+    shortTitle: '캔 따기',
+    gestureHint: '고리를 위로 휙 젖히기!',
+    instruction: '탄산캔 따개 고리를 위로 쭉 당겨 치익! 딴 뒤 STOP!',
+    difficulty: '초간단',
+    minPlausibleMs: 130,
+    parMs: 640,
+    maxStageMs: 25_000,
+  },
+  power_strip: {
+    id: 'power_strip',
+    pack: 'desk_plus',
+    title: '멀티탭 3개 다닥 끄기',
+    shortTitle: '멀티탭 끄기',
+    gestureHint: '빨간 스위치 3개 OFF!',
+    instruction: '켜져 있는 빨간 멀티탭 스위치 3개를 모두 눌러 끄고 STOP!',
+    difficulty: '초간단',
+    minPlausibleMs: 170,
+    parMs: 780,
+    maxStageMs: 25_000,
+    minActionCount: 3,
+  },
+  stop_alarm: {
+    id: 'stop_alarm',
+    pack: 'desk_plus',
+    title: '모닝 알람 끄기',
+    shortTitle: '알람 끄기',
+    gestureHint: '슬라이더 오른쪽 끝까지!',
+    instruction: '울리는 07:00 알람 슬라이더를 오른쪽 끝까지 휙 밀고 STOP!',
+    difficulty: '초간단',
+    minPlausibleMs: 130,
+    parMs: 650,
+    maxStageMs: 25_000,
+  },
+  peel_postit: {
+    id: 'peel_postit',
+    pack: 'desk_plus',
+    title: '포스트잇 휙 뜯기',
+    shortTitle: '포스트잇',
+    gestureHint: '메모지 오른쪽 위로 휙!',
+    instruction: '책상에 붙은 노란 포스트잇을 위로 휙 떼어낸 뒤 STOP!',
+    difficulty: '초간단',
+    minPlausibleMs: 130,
+    parMs: 620,
+    maxStageMs: 25_000,
+  },
+  sweep_eraser: {
+    id: 'sweep_eraser',
+    pack: 'desk_plus',
+    title: '지우개 가루 훅 쓸기',
+    shortTitle: '지우개 가루',
+    gestureHint: '가루 위로 쓱쓱 쓸어내기!',
+    instruction: '책상 위 지우개 가루 6조각을 손으로 쓱쓱 털어낸 뒤 STOP!',
+    difficulty: '간단',
+    minPlausibleMs: 180,
+    parMs: 920,
+    maxStageMs: 25_000,
+    minActionCount: 6,
+  },
+
+  // 3. Convenience Store / Snack
+  cup_ramen: {
+    id: 'cup_ramen',
+    pack: 'snack',
+    title: '컵라면 뚜껑 뜯기',
+    shortTitle: '컵라면 뚜껑',
+    gestureHint: '손잡이 위로 쭉 뜯기!',
+    instruction: '컵라면 뚜껑 손잡이를 표시선까지 쭉 잡아당겨 열고 STOP!',
+    difficulty: '간단',
+    minPlausibleMs: 140,
+    parMs: 720,
+    maxStageMs: 25_000,
+  },
+  poke_straw: {
+    id: 'poke_straw',
+    pack: 'snack',
+    title: '요구르트 빨대 푹 꽂기',
+    shortTitle: '빨대 꽂기',
+    gestureHint: '빨대 아래로 푹!',
+    instruction: '빨대를 아래로 푹! 끌어내려 요구르트 뚜껑을 뚫고 STOP!',
+    difficulty: '초간단',
+    minPlausibleMs: 130,
+    parMs: 640,
+    maxStageMs: 25_000,
+  },
+  twist_cap: {
+    id: 'twist_cap',
+    pack: 'snack',
+    title: '병뚜껑 돌려 뽕! 따기',
+    shortTitle: '병뚜껑 따기',
+    gestureHint: '뚜껑을 왼쪽→오른쪽 휙!',
+    instruction: '음료수 병뚜껑을 3칸 돌릴 때까지 휙 돌려 뽕! 딴 뒤 STOP!',
+    difficulty: '간단',
+    minPlausibleMs: 160,
+    parMs: 840,
+    maxStageMs: 25_000,
+  },
+  peel_banana: {
+    id: 'peel_banana',
+    pack: 'snack',
+    title: '바나나 껍질 쓱쓱 까기',
+    shortTitle: '바나나 까기',
+    gestureHint: '좌우 껍질 아래로 쓱쓱!',
+    instruction: '바나나 왼쪽·오른쪽 껍질을 각각 아래로 까서 열매가 나오면 STOP!',
+    difficulty: '간단',
+    minPlausibleMs: 180,
+    parMs: 920,
+    maxStageMs: 25_000,
+    minActionCount: 2,
+  },
+  crack_egg: {
+    id: 'crack_egg',
+    pack: 'snack',
+    title: '계란 톡톡 탁! 깨기',
+    shortTitle: '계란 깨기',
+    gestureHint: '3번 탭해 노른자 퐁당!',
+    instruction: '계란을 톡-톡-탁! 3번 두드려 그릇에 깔끔하게 깨뜨리고 STOP!',
+    difficulty: '초간단',
+    minPlausibleMs: 160,
+    parMs: 740,
+    maxStageMs: 25_000,
+    minActionCount: 3,
+  },
+
+  // 4. 2-Step Combos
+  plug_usb: {
+    id: 'plug_usb',
+    pack: 'combo',
+    title: 'USB 뒤집어 꽂기',
+    shortTitle: 'USB 꽂기',
+    gestureHint: '① 탭해 뒤집기 → ② 푹 꽂기!',
+    instruction: '① 거꾸로 된 USB를 탭해서 뒤집고 → ② 왼쪽 포트에 푹 꽂은 뒤 STOP!',
+    difficulty: '2단 콤보',
+    minPlausibleMs: 220,
+    parMs: 1150,
+    maxStageMs: 25_000,
+    minActionCount: 2,
+  },
+  bill_envelope: {
+    id: 'bill_envelope',
+    pack: 'combo',
+    title: '지폐 접어 봉투 넣기',
+    shortTitle: '봉투 넣기',
+    gestureHint: '① 반 접기 → ② 봉투에 쏙!',
+    instruction: '① 지폐를 왼쪽으로 반 접은 뒤 → ② 오른쪽 봉투로 쏙 넣고 STOP!',
+    difficulty: '2단 콤보',
+    minPlausibleMs: 240,
+    parMs: 1250,
+    maxStageMs: 25_000,
+    minActionCount: 2,
+  },
+  dip_teabag: {
+    id: 'dip_teabag',
+    pack: 'combo',
+    title: '티백 3번 우리고 꺼내기',
+    shortTitle: '티백 우리기',
+    gestureHint: '① 3번 퐁당 → ② 위로 쏙!',
+    instruction: '① 티백을 컵에 3번 퐁당퐁당 우린 뒤 → ② 위로 쏙 꺼내고 STOP!',
+    difficulty: '2단 콤보',
+    minPlausibleMs: 260,
+    parMs: 1300,
+    maxStageMs: 25_000,
+    minActionCount: 4,
+  },
+  ramen_soup: {
+    id: 'ramen_soup',
+    pack: 'combo',
+    title: '라면 스프 뜯어 붓기',
+    shortTitle: '스프 붓기',
+    gestureHint: '① 윗면 뜯기 → ② 라면에 붓기!',
+    instruction: '① 스프 봉지 절취선을 오른쪽으로 뜯고 → ② 라면 위로 끌어다 부은 뒤 STOP!',
+    difficulty: '2단 콤보',
+    minPlausibleMs: 240,
+    parMs: 1280,
+    maxStageMs: 25_000,
+    minActionCount: 2,
+  },
+
+  // 5. Hard Variants
+  click_pen_hard: {
+    id: 'click_pen_hard',
+    pack: 'hard',
+    title: '볼펜 광속 5연타 (HARD)',
+    shortTitle: '볼펜 5연타',
+    gestureHint: '노크 버튼 광속 5연타!!',
+    instruction: '하드 모드! 볼펜 노란 노크 버튼을 광속으로 5번 딸깍거리고 STOP!',
+    difficulty: '하드',
+    minPlausibleMs: 240,
+    parMs: 1050,
+    maxStageMs: 25_000,
+    minActionCount: 5,
+  },
+  swat_mosquito_hard: {
+    id: 'swat_mosquito_hard',
+    pack: 'hard',
+    title: '모기 2마리 쌍잡기 (HARD)',
+    shortTitle: '모기 2마리',
+    gestureHint: '두 마리 모두 짝! 짝!',
+    instruction: '하드 모드! 엇갈려 날아다니는 모기 2마리를 전부 잡고 STOP!',
+    difficulty: '하드',
+    minPlausibleMs: 220,
+    parMs: 1350,
+    maxStageMs: 25_000,
+    minActionCount: 2,
+  },
+  fold_bill_hard: {
+    id: 'fold_bill_hard',
+    pack: 'hard',
+    title: '지폐 2번 접기 (HARD)',
+    shortTitle: '지폐 2번접기',
+    gestureHint: '① 왼쪽 반 접기 → ② 위로 반 접기!',
+    instruction: '하드 모드! 지폐를 왼쪽으로 한 번, 위로 한 번 총 2번 접고 STOP!',
+    difficulty: '하드',
+    minPlausibleMs: 240,
+    parMs: 1180,
+    maxStageMs: 25_000,
+    minActionCount: 2,
+  },
 };
 
-export const CHALLENGE_LIST: ChallengeId[] = [
-  'fold_bill',
-  'pull_tissue',
-  'click_pen',
-  'cap_pen',
-  'swat_mosquito',
-];
+export const CHALLENGE_LIST: ChallengeId[] = Object.keys(CHALLENGES) as ChallengeId[];
+
+export function getChallengesByPack(pack: ChallengePack): ChallengeId[] {
+  return CHALLENGE_LIST.filter((id) => CHALLENGES[id].pack === pack);
+}
 
 export interface CeremonyRecipe {
   shape: Exclude<CeremonyShape, 'none'>;
@@ -146,26 +410,32 @@ export function getDailyChallengeId(dailyKey: string): ChallengeId {
   return CHALLENGE_LIST[hash % CHALLENGE_LIST.length];
 }
 
+/**
+ * Deterministically builds a balanced 5-event Weekly Relay (1 from each pack: desk, desk_plus, snack, combo, hard).
+ */
 export function getWeeklyRelayOrder(weeklyKey: string): ChallengeId[] {
-  const arr = [...CHALLENGE_LIST];
-  let seed = hashString(`weekly:${weeklyKey}`);
-  for (let i = arr.length - 1; i > 0; i--) {
+  let seed = hashString(`weekly-v2:${weeklyKey}`);
+  const pickFrom = (pack: ChallengePack): ChallengeId => {
+    const pool = getChallengesByPack(pack);
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-    const j = seed % (i + 1);
-    [arr[i], arr[j]] = [arr[j], arr[i]];
-  }
-  return arr;
+    return pool[seed % pool.length];
+  };
+
+  // Escalating fun curve: 3 quickies -> 1 two-step combo -> 1 hard finale!
+  return [
+    pickFrom('desk'),
+    pickFrom('desk_plus'),
+    pickFrom('snack'),
+    pickFrom('combo'),
+    pickFrom('hard'),
+  ];
 }
 
 export interface CeremonySummary {
-  /** Primary headline shape (highest rarity among summoned shapes, or 'none') */
   shape: CeremonyShape;
-  /** Unique summoned shapes in order of summoning */
   shapes: Array<Exclude<CeremonyShape, 'none'>>;
-  /** Total valid strokes summoned (including repeats) */
   totalSummons: number;
   tier: CeremonyTier;
-  /** Combined symbol string e.g. "🕶️👑⚡" */
   symbol: string;
   title: string;
   quote: string;
@@ -203,10 +473,8 @@ export function evaluateCeremonyShapes(rawShapes: CeremonyShape[], referenceMs: 
     if (!unique.includes(s)) unique.push(s);
   }
 
-  // Primary shape by highest drama priority
   const primary = [...unique].sort((a, b) => SHAPE_PRIORITY[b] - SHAPE_PRIORITY[a])[0];
 
-  // Score: sum of unique item bonuses + combo bonus for multi-item synergy + small repeat hype
   let bonusScore = 0;
   for (const s of unique) {
     bonusScore += RECIPE_BY_SHAPE[s].bonusScore;
@@ -220,7 +488,6 @@ export function evaluateCeremonyShapes(rawShapes: CeremonyShape[], referenceMs: 
 
   const symbol = unique.map((s) => RECIPE_BY_SHAPE[s].symbol).join('');
 
-  // Single item evaluation
   if (unique.length === 1) {
     const single = unique[0];
     const recipe = RECIPE_BY_SHAPE[single];
@@ -244,7 +511,6 @@ export function evaluateCeremonyShapes(rawShapes: CeremonyShape[], referenceMs: 
     };
   }
 
-  // Multi-item combo evaluation!
   if (unique.length >= 6) {
     return {
       shape: primary,
@@ -286,7 +552,6 @@ export function evaluateCeremonyShapes(rawShapes: CeremonyShape[], referenceMs: 
     };
   }
 
-  // 2-item combo
   const shortComboName: Record<Exclude<CeremonyShape, 'none'>, string> = {
     circle: '썬글라스',
     v_trophy: '트로피',
@@ -391,8 +656,8 @@ export function verifySubmission(params: {
       return { ok: false, code: 'FOUL_EARLY_STOP', message: '동작 완료 전에 STOP이 눌린 실격 기록입니다.' };
     }
 
-    if (expectedId === 'click_pen' && stage.actionCount < 3) {
-      return { ok: false, code: 'INCOMPLETE_ACTION', message: '볼펜 3연타가 완료되지 않았습니다.' };
+    if (def.minActionCount && stage.actionCount < def.minActionCount) {
+      return { ok: false, code: 'INCOMPLETE_ACTION', message: `${def.title} 동작이 완료되지 않았습니다.` };
     }
 
     if (stopAt < def.minPlausibleMs || actionAt < Math.round(def.minPlausibleMs * 0.6)) {
