@@ -1,0 +1,74 @@
+:root {
+  /* Warm Sunlit Indie Desk Palette */
+  --bg-desk-outer: hsl(39, 44%, 93%);
+  --bg-desk-mat: hsl(37, 48%, 97%);
+  --surface-card: hsl(40, 50%, 99%);
+  --surface-cream: hsl(38, 36%, 91%);
+  --surface-wood: hsl(32, 44%, 84%);
+
+  /* Comic Ink & Lines */
+  --ink: hsl(24, 22%, 14%);
+  --ink-soft: hsl(26, 14%, 38%);
+  --ink-muted: hsl(28, 10%, 54%);
+  --line-thick: 2px solid var(--ink);
+  --line-thin: 1.5px solid hsl(30, 18%, 78%);
+
+  /* Tactile Offset Shadows (Indie Print Style) */
+  --shadow-comic: 4px 4px 0 var(--ink);
+  --shadow-comic-sm: 2px 2px 0 var(--ink);
+  --shadow-comic-lg: 6px 6px 0 var(--ink);
+
+  /* Playful Vivid Accents */
+  --coral: hsl(11, 86%, 56%);
+  --coral-dark: hsl(11, 84%, 44%);
+  --coral-soft: hsl(12, 92%, 93%);
+  --mint: hsl(156, 62%, 40%);
+  --mint-bright: hsl(154, 68%, 46%);
+  --mint-soft: hsl(154, 58%, 90%);
+  --sunny: hsl(44, 96%, 54%);
+  --sunny-soft: hsl(46, 94%, 90%);
+  --sky: hsl(204, 78%, 48%);
+  --sky-soft: hsl(204, 78%, 92%);
+  --danger: hsl(356, 78%, 52%);
+  --danger-soft: hsl(356, 86%, 93%);
+
+  /* Typography */
+  --font-display: 'Plus Jakarta Sans', 'Noto Sans KR', system-ui, sans-serif;
+  --font-body: 'Noto Sans KR', 'Plus Jakarta Sans', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+
+  --radius-sm: 10px;
+  --radius-md: 16px;
+  --radius-lg: 22px;
+  --radius-pill: 999px;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+  background-color: var(--bg-desk-outer);
+  background-image: radial-gradient(circle at 12% 10%, hsla(46, 92%, 92%, 0.85) 0%, transparent 44%),
+    radial-gradient(circle at 88% 86%, hsla(28, 56%, 84%, 0.55) 0%, transparent 48%);
+  color: var(--ink);
+  font-family: var(--font-body);
+  -webkit-font-smoothing: antialiased;
+  line-height: 1.45;
+  word-break: keep-all;
+}
+
+button,
+input {
+  font-family: inherit;
+}
+
+button {
+  cursor: pointer;
+}

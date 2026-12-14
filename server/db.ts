@@ -1,0 +1,413 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import {
+  evaluateCeremonyShapes,
+  getDailyChallengeId,
+  type CeremonyShape,
+  type CeremonyTier,
+  type ChallengeId,
+  type GameMode,
+  type VerifiedDailyMetrics,
+  type VerifiedRelayMetrics,
+} from '../shared/challenges.ts';
+import { getDailyPeriodInfo, getWeeklyPeriodInfo } from './periods.ts';
+
+export interface RunSessionRow {
+  id: string;
+  mode: GameMode;
+  challenges_json: string;
+  period_key: string;
+  started_at_ms: number;
+  expires_at_ms: number;
+  status: 'active' | 'completed' | 'expired';
+}
+
+export interface LeaderboardRowDto {
+  rank: number;
+  nickname: string;
+  mode: GameMode;
+  periodKey: string;
+  challengeId: ChallengeId | null;
+  clearTimeMs: number;
+  score: number;
+  ceremonyShape: CeremonyShape;
+  ceremonyTier: CeremonyTier;
+  ceremonySymbol: string;
+  ceremonyTitle: string;
+  ceremonyQuote: string;
+  ceremonyBonus: number;
+  updatedAt: string;
+}
+
+export interface UpsertRankOutcome {
+  isNewPersonalBest: boolean;
+  rank: number;
+  totalPlayers: number;
+  periodKey: string;
+}
+
+export class TakDatabase {
+  public readonly db: DatabaseSync;
+
+  constructor(dbPath: string, options?: { seedInitialData?: boolean; nowMs?: number }) {
+    if (dbPath !== ':memory:') {
+      fs.mkdirSync(path.dirname(dbPath), { recursive: true });
+    }
+    this.db = new DatabaseSync(dbPath);
+    this.db.exec('PRAGMA journal_mode = WAL;');
+    this.db.exec('PRAGMA foreign_keys = ON;');
+    this.initSchema();
+
+    if (options?.seedInitialData !== false) {
+      this.seedIfEmpty(options?.nowMs ?? Date.now());
+    }
+  }
+
+  private initSchema(): void {
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS run_sessions (
+        id TEXT PRIMARY KEY,
+        mode TEXT NOT NULL CHECK (mode IN ('daily_time_attack', 'weekly_relay')),
+        challenges_json TEXT NOT NULL,
+        period_key TEXT NOT NULL,
+        started_at_ms INTEGER NOT NULL,
+        expires_at_ms INTEGER NOT NULL,
+        status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'completed', 'expired'))
+      );
+
+      CREATE TABLE IF NOT EXISTS runs (
+        id TEXT PRIMARY KEY,
+        session_id TEXT NOT NULL,
+        nickname TEXT NOT NULL,
+        mode TEXT NOT NULL CHECK (mode IN ('daily_time_attack', 'weekly_relay')),
+        period_key TEXT NOT NULL,
+        challenge_id TEXT,
+        clear_time_ms INTEGER NOT NULL,
+        score INTEGER NOT NULL,
+        ceremony_shape TEXT NOT NULL,
+        ceremony_tier TEXT NOT NULL,
+        ceremony_symbol TEXT NOT NULL,
+        ceremony_title TEXT NOT NULL,
+        ceremony_quote TEXT NOT NULL,
+        ceremony_bonus INTEGER NOT NULL,
+        stage_times_json TEXT,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS leaderboard_entries (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        nickname TEXT NOT NULL,
+        nickname_lower TEXT NOT NULL,
+        mode TEXT NOT NULL CHECK (mode IN ('daily_time_attack', 'weekly_relay')),
+        period_key TEXT NOT NULL,
+        challenge_id TEXT,
+        clear_time_ms INTEGER NOT NULL,
+        score INTEGER NOT NULL,
+        ceremony_shape TEXT NOT NULL,
+        ceremony_tier TEXT NOT NULL,
+        ceremony_symbol TEXT NOT NULL,
+        ceremony_title TEXT NOT NULL,
+        ceremony_quote TEXT NOT NULL,
+        ceremony_bonus INTEGER NOT NULL,
+        run_id TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE(nickname_lower, mode, period_key)
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_lb_daily
+        ON leaderboard_entries (mode, period_key, clear_time_ms ASC, ceremony_bonus DESC, updated_at ASC);
+
+      CREATE INDEX IF NOT EXISTS idx_lb_weekly
+        ON leaderboard_entries (mode, period_key, score DESC, clear_time_ms ASC, updated_at ASC);
+    `);
+  }
+
+  private seedIfEmpty(nowMs: number): void {
+    const cnt = (this.db.prepare('SELECT COUNT(*) AS cnt FROM leaderboard_entries').get() as { cnt: number }).cnt;
+    if (cnt > 0) return;
+
+    const daily = getDailyPeriodInfo(nowMs);
+    const weekly = getWeeklyPeriodInfo(nowMs);
+    const todayChallenge = getDailyChallengeId(daily.periodKey);
+    const prevChallenge = getDailyChallengeId(daily.previousPeriodKey);
+
+    const insert = this.db.prepare(`
+      INSERT OR IGNORE INTO leaderboard_entries (
+        nickname, nickname_lower, mode, period_key, challenge_id,
+        clear_time_ms, score, ceremony_shape, ceremony_tier, ceremony_symbol,
+        ceremony_title, ceremony_quote, ceremony_bonus, run_id, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+
+    const nowIso = new Date(nowMs - 1000 * 60 * 14).toISOString();
+    const prevIso = new Date(nowMs - 1000 * 60 * 60 * 28).toISOString();
+
+    const dailySeeds: Array<{ nickname: string; ms: number; shapes: CeremonyShape[] }> = [
+      { nickname: '방구석광속손', ms: 342, shapes: ['circle', 'crown', 'spiral'] },
+      { nickname: '스톱워치파괴자', ms: 418, shapes: ['lightning', 'v_trophy'] },
+      { nickname: '칼퇴각', ms: 486, shapes: ['crown', 'circle'] },
+      { nickname: '볼펜장인', ms: 563, shapes: ['circle'] },
+      { nickname: '월급루팡', ms: 691, shapes: ['v_trophy', 'slash'] },
+      { nickname: '커피식기전에', ms: 845, shapes: ['slash'] },
+    ];
+
+    dailySeeds.forEach((s, idx) => {
+      const cer = evaluateCeremonyShapes(s.shapes, s.ms);
+      insert.run(
+        s.nickname, s.nickname.toLowerCase(), 'daily_time_attack', daily.periodKey, todayChallenge,
+        s.ms, 1200 + cer.bonusScore, cer.shape, cer.tier, cer.symbol,
+        cer.title, cer.quote, cer.bonusScore, `seed-d-${idx}`, nowIso,
+      );
+      if (idx < 4) {
+        const prevCer = evaluateCeremonyShapes(s.shapes, s.ms + 35);
+        insert.run(
+          s.nickname, s.nickname.toLowerCase(), 'daily_time_attack', daily.previousPeriodKey, prevChallenge,
+          s.ms + 35, 1150 + prevCer.bonusScore, prevCer.shape, prevCer.tier, prevCer.symbol,
+          prevCer.title, prevCer.quote, prevCer.bonusScore, `seed-pd-${idx}`, prevIso,
+        );
+      }
+    });
+
+    const weeklySeeds: Array<{ nickname: string; totalMs: number; score: number; shapes: CeremonyShape[] }> = [
+      { nickname: '방구석광속손', totalMs: 2680, score: 7480, shapes: ['circle', 'crown', 'lightning', 'spiral'] },
+      { nickname: '도형소환사', totalMs: 2940, score: 6920, shapes: ['lightning', 'crown', 'v_trophy'] },
+      { nickname: '스톱워치파괴자', totalMs: 3210, score: 6410, shapes: ['crown', 'circle'] },
+      { nickname: '모기헌터K', totalMs: 3650, score: 5890, shapes: ['v_trophy', 'circle'] },
+      { nickname: '월급루팡', totalMs: 4120, score: 5340, shapes: ['v_trophy'] },
+      { nickname: '느긋한고양이', totalMs: 4880, score: 4590, shapes: ['slash'] },
+    ];
+
+    weeklySeeds.forEach((s, idx) => {
+      const cer = evaluateCeremonyShapes(s.shapes, Math.round(s.totalMs / 5));
+      insert.run(
+        s.nickname, s.nickname.toLowerCase(), 'weekly_relay', weekly.periodKey, null,
+        s.totalMs, s.score, cer.shape, cer.tier, cer.symbol,
+        cer.title, cer.quote, cer.bonusScore, `seed-w-${idx}`, nowIso,
+      );
+      if (idx < 4) {
+        insert.run(
+          s.nickname, s.nickname.toLowerCase(), 'weekly_relay', weekly.previousPeriodKey, null,
+          s.totalMs + 180, s.score - 210, cer.shape, cer.tier, cer.symbol,
+          cer.title, cer.quote, cer.bonusScore, `seed-pw-${idx}`, prevIso,
+        );
+      }
+    });
+  }
+
+  public createSession(params: {
+    id: string;
+    mode: GameMode;
+    challenges: ChallengeId[];
+    periodKey: string;
+    startedAtMs: number;
+    expiresAtMs: number;
+  }): void {
+    this.db
+      .prepare(
+        `INSERT INTO run_sessions (id, mode, challenges_json, period_key, started_at_ms, expires_at_ms, status)
+         VALUES (?, ?, ?, ?, ?, ?, 'active')`,
+      )
+      .run(
+        params.id,
+        params.mode,
+        JSON.stringify(params.challenges),
+        params.periodKey,
+        params.startedAtMs,
+        params.expiresAtMs,
+      );
+  }
+
+  public getSession(id: string): RunSessionRow | undefined {
+    return this.db
+      .prepare('SELECT id, mode, challenges_json, period_key, started_at_ms, expires_at_ms, status FROM run_sessions WHERE id = ?')
+      .get(id) as RunSessionRow | undefined;
+  }
+
+  public markSessionCompleted(id: string): boolean {
+    const res = this.db
+      .prepare(`UPDATE run_sessions SET status = 'completed' WHERE id = ? AND status = 'active'`)
+      .run(id);
+    return Number(res.changes) === 1;
+  }
+
+  public recordVerifiedRun(params: {
+    runId: string;
+    sessionId: string;
+    nickname: string;
+    periodKey: string;
+    metrics: VerifiedDailyMetrics | VerifiedRelayMetrics;
+    nowMs: number;
+  }): UpsertRankOutcome {
+    const nowIso = new Date(params.nowMs).toISOString();
+    const { runId, sessionId, nickname, periodKey, metrics } = params;
+
+    const clearTimeMs = metrics.mode === 'daily_time_attack' ? metrics.clearTimeMs : metrics.totalTimeMs;
+    const challengeId = metrics.mode === 'daily_time_attack' ? metrics.challengeId : null;
+    const stageTimesJson = metrics.mode === 'weekly_relay' ? JSON.stringify(metrics.stageTimesMs) : null;
+
+    this.db
+      .prepare(
+        `INSERT INTO runs (
+          id, session_id, nickname, mode, period_key, challenge_id,
+          clear_time_ms, score, ceremony_shape, ceremony_tier, ceremony_symbol,
+          ceremony_title, ceremony_quote, ceremony_bonus, stage_times_json, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        runId,
+        sessionId,
+        nickname,
+        metrics.mode,
+        periodKey,
+        challengeId,
+        clearTimeMs,
+        metrics.score,
+        metrics.ceremony.shape,
+        metrics.ceremony.tier,
+        metrics.ceremony.symbol,
+        metrics.ceremony.title,
+        metrics.ceremony.quote,
+        metrics.ceremony.bonusScore,
+        stageTimesJson,
+        nowIso,
+      );
+
+    const lower = nickname.toLowerCase();
+    const existing = this.db
+      .prepare(
+        `SELECT id, clear_time_ms, score
+         FROM leaderboard_entries
+         WHERE nickname_lower = ? AND mode = ? AND period_key = ?`,
+      )
+      .get(lower, metrics.mode, periodKey) as { id: number; clear_time_ms: number; score: number } | undefined;
+
+    let isNewPersonalBest = false;
+
+    if (!existing) {
+      isNewPersonalBest = true;
+      this.db
+        .prepare(
+          `INSERT INTO leaderboard_entries (
+            nickname, nickname_lower, mode, period_key, challenge_id,
+            clear_time_ms, score, ceremony_shape, ceremony_tier, ceremony_symbol,
+            ceremony_title, ceremony_quote, ceremony_bonus, run_id, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          nickname,
+          lower,
+          metrics.mode,
+          periodKey,
+          challengeId,
+          clearTimeMs,
+          metrics.score,
+          metrics.ceremony.shape,
+          metrics.ceremony.tier,
+          metrics.ceremony.symbol,
+          metrics.ceremony.title,
+          metrics.ceremony.quote,
+          metrics.ceremony.bonusScore,
+          runId,
+          nowIso,
+        );
+    } else {
+      const isBetter =
+        metrics.mode === 'daily_time_attack'
+          ? clearTimeMs < existing.clear_time_ms
+          : metrics.score > existing.score ||
+            (metrics.score === existing.score && clearTimeMs < existing.clear_time_ms);
+
+      if (isBetter) {
+        isNewPersonalBest = true;
+        this.db
+          .prepare(
+            `UPDATE leaderboard_entries
+             SET nickname = ?, challenge_id = ?, clear_time_ms = ?, score = ?,
+                 ceremony_shape = ?, ceremony_tier = ?, ceremony_symbol = ?,
+                 ceremony_title = ?, ceremony_quote = ?, ceremony_bonus = ?,
+                 run_id = ?, updated_at = ?
+             WHERE id = ?`,
+          )
+          .run(
+            nickname,
+            challengeId,
+            clearTimeMs,
+            metrics.score,
+            metrics.ceremony.shape,
+            metrics.ceremony.tier,
+            metrics.ceremony.symbol,
+            metrics.ceremony.title,
+            metrics.ceremony.quote,
+            metrics.ceremony.bonusScore,
+            runId,
+            nowIso,
+            existing.id,
+          );
+      }
+    }
+
+    const board = this.getLeaderboard(metrics.mode, periodKey, 500);
+    const idx = board.findIndex((e) => e.nickname.toLowerCase() === lower);
+    return {
+      isNewPersonalBest,
+      rank: idx >= 0 ? idx + 1 : board.length,
+      totalPlayers: board.length,
+      periodKey,
+    };
+  }
+
+  public getLeaderboard(mode: GameMode, periodKey: string, limit: number = 30): LeaderboardRowDto[] {
+    const orderBy =
+      mode === 'daily_time_attack'
+        ? 'clear_time_ms ASC, ceremony_bonus DESC, updated_at ASC'
+        : 'score DESC, clear_time_ms ASC, updated_at ASC';
+
+    const rows = this.db
+      .prepare(
+        `SELECT nickname, mode, period_key, challenge_id, clear_time_ms, score,
+                ceremony_shape, ceremony_tier, ceremony_symbol, ceremony_title, ceremony_quote,
+                ceremony_bonus, updated_at
+         FROM leaderboard_entries
+         WHERE mode = ? AND period_key = ?
+         ORDER BY ${orderBy}
+         LIMIT ?`,
+      )
+      .all(mode, periodKey, limit) as Array<{
+      nickname: string;
+      mode: GameMode;
+      period_key: string;
+      challenge_id: ChallengeId | null;
+      clear_time_ms: number;
+      score: number;
+      ceremony_shape: CeremonyShape;
+      ceremony_tier: CeremonyTier;
+      ceremony_symbol: string;
+      ceremony_title: string;
+      ceremony_quote: string;
+      ceremony_bonus: number;
+      updated_at: string;
+    }>;
+
+    return rows.map((row, idx) => ({
+      rank: idx + 1,
+      nickname: row.nickname,
+      mode: row.mode,
+      periodKey: row.period_key,
+      challengeId: row.challenge_id,
+      clearTimeMs: row.clear_time_ms,
+      score: row.score,
+      ceremonyShape: row.ceremony_shape,
+      ceremonyTier: row.ceremony_tier,
+      ceremonySymbol: row.ceremony_symbol,
+      ceremonyTitle: row.ceremony_title,
+      ceremonyQuote: row.ceremony_quote,
+      ceremonyBonus: row.ceremony_bonus,
+      updatedAt: row.updated_at,
+    }));
+  }
+
+  public close(): void {
+    this.db.close();
+  }
+}

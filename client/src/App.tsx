@@ -1,0 +1,620 @@
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import {
+  CHALLENGES,
+  CHALLENGE_LIST,
+  calculateStageSpeedScore,
+  evaluateCeremonyShapes,
+  type CeremonyShape,
+  type ChallengeId,
+  type GameMode,
+  type StageRunPayload,
+  type StrokePoint,
+} from '@shared/challenges';
+import {
+  ApiError,
+  fetchLeaderboard,
+  fetchToday,
+  startRun,
+  submitRun,
+  type LeaderboardResponse,
+  type SubmitRunResponse,
+  type TodayResponse,
+} from './api';
+import { CeremonySceneArt, CeremonyStage, StrokePreviewMini } from './components/CeremonyStage';
+import { DeskActionStage } from './components/DeskActionStage';
+import { LeaderboardPanel, formatStopwatchMs } from './components/LeaderboardPanel';
+import { comicSound } from './utils/sound';
+
+type PlayTab = 'daily_time_attack' | 'weekly_relay' | 'practice';
+type StagePhase = 'ready' | 'running' | 'foul' | 'relay_between' | 'ceremony' | 'result';
+
+const NICK_KEY = 'takzero_nickname';
+
+export default function App() {
+  const [today, setToday] = useState<TodayResponse | null>(null);
+  const [playTab, setPlayTab] = useState<PlayTab>('daily_time_attack');
+  const [practiceChallenge, setPracticeChallenge] = useState<ChallengeId>('fold_bill');
+  const [muted, setMuted] = useState(() => comicSound.isMuted());
+
+  // Run & Stage state
+  const [phase, setPhase] = useState<StagePhase>('ready');
+  const [runId, setRunId] = useState<string | null>(null);
+  const [relayQueue, setRelayQueue] = useState<ChallengeId[]>(CHALLENGE_LIST);
+  const [stageIndex, setStageIndex] = useState(0);
+  const [completedStages, setCompletedStages] = useState<StageRunPayload[]>([]);
+  const [lastStageMs, setLastStageMs] = useState<number>(0);
+  const [elapsedMs, setElapsedMs] = useState(0);
+  const [actionDone, setActionDone] = useState(false);
+  const [statusError, setStatusError] = useState<string | null>(null);
+  const [startingApi, setStartingApi] = useState(false);
+
+  // Ceremony drawing & Submit state
+  const [ceremonyDraw, setCeremonyDraw] = useState<{
+    strokes: StrokePoint[][];
+    shapes: CeremonyShape[];
+  } | null>(null);
+  const [nickname, setNickname] = useState(() => {
+    try {
+      return localStorage.getItem(NICK_KEY) ?? '';
+    } catch {
+      return '';
+    }
+  });
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [submitResult, setSubmitResult] = useState<SubmitRunResponse | null>(null);
+
+  // Leaderboard state
+  const [lbMode, setLbMode] = useState<GameMode>('daily_time_attack');
+  const [lbScope, setLbScope] = useState<'current' | 'previous'>('current');
+  const [lbData, setLbData] = useState<LeaderboardResponse | null>(null);
+  const [lbLoading, setLbLoading] = useState(false);
+  const [lbError, setLbError] = useState<string | null>(null);
+
+  // High-precision timing refs
+  const stageStartPerfRef = useRef(0);
+  const actionDoneAtMsRef = useRef<number | null>(null);
+  const actionCountRef = useRef(0);
+
+  const loadLeaderboard = useCallback(
+    async (targetMode = lbMode, targetScope = lbScope) => {
+      setLbLoading(true);
+      setLbError(null);
+      try {
+        const res = await fetchLeaderboard({ mode: targetMode, scope: targetScope, limit: 30 });
+        setLbData(res);
+      } catch (err) {
+        setLbError(err instanceof Error ? err.message : '랭킹을 불러오지 못했습니다.');
+      } finally {
+        setLbLoading(false);
+      }
+    },
+    [lbMode, lbScope],
+  );
+
+  useEffect(() => {
+    void fetchToday()
+      .then((res) => {
+        setToday(res);
+        setRelayQueue(res.weekly.relayOrder);
+      })
+      .catch(() => {
+        // Fallback defaults remain usable
+      });
+  }, []);
+
+  useEffect(() => {
+    void loadLeaderboard(lbMode, lbScope);
+  }, [lbMode, lbScope, loadLeaderboard]);
+
+  const activeChallengeId: ChallengeId =
+    playTab === 'daily_time_attack'
+      ? (today?.daily.challengeId ?? 'fold_bill')
+      : playTab === 'weekly_relay'
+        ? (relayQueue[stageIndex] ?? CHALLENGE_LIST[stageIndex] ?? 'fold_bill')
+        : practiceChallenge;
+
+  const activeChallenge = CHALLENGES[activeChallengeId];
+
+  useEffect(() => {
+    if (phase !== 'running') return;
+    let rafId = 0;
+    const tick = () => {
+      setElapsedMs(Math.max(1, Math.round(performance.now() - stageStartPerfRef.current)));
+      rafId = window.requestAnimationFrame(tick);
+    };
+    rafId = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [phase]);
+
+  const resetToReady = useCallback(() => {
+    setPhase('ready');
+    setRunId(null);
+    setStageIndex(0);
+    setCompletedStages([]);
+    setLastStageMs(0);
+    setElapsedMs(0);
+    setActionDone(false);
+    setCeremonyDraw(null);
+    setSubmitResult(null);
+    setSubmitError(null);
+    setStatusError(null);
+    actionDoneAtMsRef.current = null;
+    actionCountRef.current = 0;
+  }, []);
+
+  const handleTabChange = (nextTab: PlayTab) => {
+    setPlayTab(nextTab);
+    if (nextTab === 'daily_time_attack' || nextTab === 'weekly_relay') {
+      setLbMode(nextTab);
+    }
+    resetToReady();
+  };
+
+  const handleStartStopwatch = useCallback(async () => {
+    if (startingApi) return;
+    setStatusError(null);
+
+    const needsNewSession =
+      playTab !== 'practice' &&
+      (phase === 'ready' || phase === 'foul' || phase === 'result');
+
+    if (needsNewSession) {
+      setStartingApi(true);
+      try {
+        const session = await startRun(playTab);
+        setRunId(session.runId);
+        if (playTab === 'weekly_relay') {
+          setRelayQueue(session.challenges);
+        }
+        setStageIndex(0);
+        setCompletedStages([]);
+        setCeremonyDraw(null);
+        setSubmitResult(null);
+        setSubmitError(null);
+      } catch (err) {
+        setStatusError(err instanceof Error ? err.message : '세션을 시작하지 못했습니다.');
+        setStartingApi(false);
+        return;
+      }
+      setStartingApi(false);
+    } else if (playTab === 'practice' && (phase === 'foul' || phase === 'result')) {
+      setCompletedStages([]);
+      setCeremonyDraw(null);
+    }
+
+    actionDoneAtMsRef.current = null;
+    actionCountRef.current = 0;
+    setActionDone(false);
+    setElapsedMs(0);
+    stageStartPerfRef.current = performance.now();
+    comicSound.playStartClick();
+    setPhase('running');
+  }, [phase, playTab, startingApi]);
+
+  const handleActionComplete = useCallback((count: number) => {
+    if (actionDoneAtMsRef.current !== null) return;
+    const nowMs = Math.max(1, Math.round(performance.now() - stageStartPerfRef.current));
+    actionDoneAtMsRef.current = nowMs;
+    actionCountRef.current = count;
+    setActionDone(true);
+  }, []);
+
+  const handleStopStopwatch = useCallback(() => {
+    if (phase !== 'running') return;
+    const stopAtMs = Math.max(1, Math.round(performance.now() - stageStartPerfRef.current));
+    setElapsedMs(stopAtMs);
+
+    if (!actionDone || actionDoneAtMsRef.current === null) {
+      comicSound.playFoul();
+      setPhase('foul');
+      return;
+    }
+
+    comicSound.playStopSlam();
+    const record: StageRunPayload = {
+      challengeId: activeChallengeId,
+      actionCompletedAtMs: actionDoneAtMsRef.current,
+      stopAtMs: Math.max(stopAtMs, actionDoneAtMsRef.current),
+      actionCount: Math.max(1, actionCountRef.current),
+    };
+
+    const nextStages = [...completedStages, record];
+    setCompletedStages(nextStages);
+    setLastStageMs(record.stopAtMs);
+
+    if (playTab === 'weekly_relay' && stageIndex + 1 < relayQueue.length) {
+      setStageIndex(stageIndex + 1);
+      setActionDone(false);
+      actionDoneAtMsRef.current = null;
+      actionCountRef.current = 0;
+      setPhase('relay_between');
+      return;
+    }
+
+    setPhase('ceremony');
+  }, [actionDone, activeChallengeId, completedStages, phase, playTab, relayQueue.length, stageIndex]);
+
+  const handleCeremonyFinish = useCallback((strokes: StrokePoint[][], shapes: CeremonyShape[]) => {
+    setCeremonyDraw({ strokes, shapes });
+    setPhase('result');
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code !== 'Space') return;
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+
+      if (phase === 'ready' || phase === 'foul' || phase === 'relay_between') {
+        e.preventDefault();
+        void handleStartStopwatch();
+      } else if (phase === 'running') {
+        e.preventDefault();
+        handleStopStopwatch();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [phase, handleStartStopwatch, handleStopStopwatch]);
+
+  const handleSubmitRanking = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!runId || !ceremonyDraw || playTab === 'practice' || submitting) return;
+    const cleanNick = nickname.trim();
+    if (cleanNick.length < 2) return;
+
+    setSubmitting(true);
+    setSubmitError(null);
+    try {
+      const res = await submitRun({
+        runId,
+        nickname: cleanNick,
+        stages: completedStages,
+        ceremonyStrokes: ceremonyDraw.strokes,
+      });
+      setSubmitResult(res);
+      setNickname(res.nickname);
+      try {
+        localStorage.setItem(NICK_KEY, res.nickname);
+      } catch {
+        // ignore
+      }
+      setLbMode(playTab);
+      setLbScope('current');
+      await loadLeaderboard(playTab, 'current');
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setSubmitError(err.message);
+      } else {
+        setSubmitError('랭킹 등록 중 오류가 발생했습니다.');
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const toggleMute = () => {
+    const next = !muted;
+    setMuted(next);
+    comicSound.setMuted(next);
+  };
+
+  const totalRunMs = completedStages.reduce((sum, s) => sum + s.stopAtMs, 0);
+  const relaySpeedScore = completedStages.reduce(
+    (sum, s) => sum + calculateStageSpeedScore(s.challengeId, s.stopAtMs),
+    0,
+  );
+  const avgStageMs = completedStages.length > 0 ? Math.round(totalRunMs / completedStages.length) : elapsedMs;
+  const finalCeremony = ceremonyDraw ? evaluateCeremonyShapes(ceremonyDraw.shapes, avgStageMs) : null;
+  const totalRelayScore = relaySpeedScore + (finalCeremony?.bonusScore ?? 0);
+
+  return (
+    <div className="app-shell">
+      <header className="top-bar">
+        <div className="brand">
+          <div className="brand-badge" aria-hidden="true">
+            0.00
+          </div>
+          <div>
+            <h1 className="brand-title">탁! 0.초</h1>
+            <p className="brand-sub">방구석 0초컷 스톱워치 챌린지 · 1획 도형 소환 세레모니!</p>
+          </div>
+        </div>
+
+        <nav className="mode-tabs" aria-label="플레이 모드 선택">
+          <button
+            id="tab-daily"
+            type="button"
+            className={`mode-tab ${playTab === 'daily_time_attack' ? 'is-active' : ''}`}
+            onClick={() => handleTabChange('daily_time_attack')}
+          >
+            일간 · 오늘의 종목
+          </button>
+          <button
+            id="tab-weekly"
+            type="button"
+            className={`mode-tab ${playTab === 'weekly_relay' ? 'is-active' : ''}`}
+            onClick={() => handleTabChange('weekly_relay')}
+          >
+            주간 · 5종 릴레이
+          </button>
+          <button
+            id="tab-practice"
+            type="button"
+            className={`mode-tab ${playTab === 'practice' ? 'is-active' : ''}`}
+            onClick={() => handleTabChange('practice')}
+          >
+            5종 맛보기
+          </button>
+        </nav>
+
+        <button
+          id="mute-btn"
+          type="button"
+          className="btn-sound"
+          onClick={toggleMute}
+          aria-pressed={muted}
+        >
+          {muted ? '🔇 음소거' : '🔊 효과음'}
+        </button>
+      </header>
+
+      <main className="main-grid">
+        <section className="desk-column" aria-label="스톱워치 챌린지 책상">
+          <div className="challenge-header-card">
+            {playTab === 'practice' ? (
+              <div className="practice-picker" role="tablist" aria-label="연습 종목 선택">
+                {CHALLENGE_LIST.map((id) => (
+                  <button
+                    key={id}
+                    id={`practice-pick-${id}`}
+                    type="button"
+                    role="tab"
+                    aria-selected={practiceChallenge === id}
+                    className={`practice-chip ${practiceChallenge === id ? 'is-active' : ''}`}
+                    onClick={() => {
+                      setPracticeChallenge(id);
+                      resetToReady();
+                    }}
+                  >
+                    {CHALLENGES[id].shortTitle}
+                  </button>
+                ))}
+              </div>
+            ) : playTab === 'weekly_relay' ? (
+              <div className="relay-steps" aria-label="주간 5종 릴레이 진행">
+                {relayQueue.map((id, idx) => {
+                  const done = completedStages[idx];
+                  const isCurrent = idx === stageIndex && phase !== 'result' && phase !== 'ceremony';
+                  return (
+                    <div
+                      key={`${id}-${idx}`}
+                      className={`relay-step ${done ? 'is-done' : ''} ${isCurrent ? 'is-current' : ''}`}
+                    >
+                      <span className="relay-step-num">{idx + 1}</span>
+                      <span className="relay-step-name">{CHALLENGES[id].shortTitle}</span>
+                      {done && (
+                        <span className="relay-step-time">{(done.stopAtMs / 1000).toFixed(2)}s</span>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="daily-callout">
+                <span className="callout-badge">오늘의 공식 종목 · 0.001초 랭킹</span>
+                <div className="callout-main">
+                  <strong className="callout-title">{activeChallenge.title}</strong>
+                  <span className="callout-hint">{activeChallenge.gestureHint}</span>
+                </div>
+              </div>
+            )}
+
+            <p className="challenge-instruction">{activeChallenge.instruction}</p>
+          </div>
+
+          {statusError && (
+            <div className="error-strip" role="alert">
+              {statusError}
+            </div>
+          )}
+
+          <div className={`desk-mat ${actionDone && phase === 'running' ? 'is-action-ready' : ''}`}>
+            {phase === 'ceremony' ? (
+              <CeremonyStage
+                headlineMetric={
+                  playTab === 'weekly_relay'
+                    ? `5종 합산 ${(totalRunMs / 1000).toFixed(2)}s!`
+                    : `${formatStopwatchMs(lastStageMs)}!`
+                }
+                referenceMs={avgStageMs}
+                onFinish={handleCeremonyFinish}
+              />
+            ) : phase === 'foul' ? (
+              <div className="state-stage state-stage--foul" id="foul-screen">
+                <CeremonySceneArt foul width={175} />
+                <span className="foul-stamp">FOUL · 실격!</span>
+                <h3 className="state-title">어? 아직 안 끝났는데 STOP을 눌렀어요!</h3>
+                <p className="state-desc">
+                  손이 너무 빨랐습니다({formatStopwatchMs(elapsedMs)}). 미션을 완료한 뒤 초록불이 켜지면 STOP을 눌러주세요!
+                </p>
+                <button
+                  id="retry-after-foul-btn"
+                  type="button"
+                  className="btn-comic btn-coral"
+                  onClick={() => void handleStartStopwatch()}
+                >
+                  바로 다시! (Space)
+                </button>
+              </div>
+            ) : phase === 'result' && finalCeremony && ceremonyDraw ? (
+              <div className="state-stage state-stage--result" id="result-screen">
+                <div className="result-top-row">
+                  <div className="result-art-frame">
+                    <CeremonySceneArt shapes={finalCeremony.shapes} width={156} />
+                  </div>
+                  <div className="result-headline">
+                    <div className="result-tag-row">
+                      <span className="result-ceremony-tag">
+                        {finalCeremony.symbol} {finalCeremony.title}
+                      </span>
+                      {ceremonyDraw.strokes.length > 0 && (
+                        <div className="drawn-gallery-row">
+                          {ceremonyDraw.strokes.slice(0, 4).map((st, idx) => (
+                            <StrokePreviewMini key={idx} stroke={st} size={30} />
+                          ))}
+                          {ceremonyDraw.strokes.length > 4 && (
+                            <span className="more-strokes-pill">+{ceremonyDraw.strokes.length - 4}</span>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                    <div className="result-big-num" id="final-result-metric">
+                      {playTab === 'weekly_relay'
+                        ? `${totalRelayScore.toLocaleString()} PTS`
+                        : formatStopwatchMs(totalRunMs)}
+                    </div>
+                    <p className="result-sub-line">
+                      “{finalCeremony.quote}”
+                      {playTab === 'weekly_relay'
+                        ? ` · 스피드 ${relaySpeedScore.toLocaleString()} + 소환 +${finalCeremony.bonusScore}`
+                        : finalCeremony.bonusScore > 0
+                          ? ` · ${finalCeremony.shapes.length}종 소환 (+${finalCeremony.bonusScore})`
+                          : ''}
+                    </p>
+                  </div>
+                </div>
+
+                {playTab === 'practice' ? (
+                  <div className="practice-done-note">
+                    연습 모드 기록입니다. 5초 안에 여러 도형(◯ · V · ^ · ⚡ · ━ · 🌀)을 연속으로 그려 6종 풀합체에 도전해 보세요!
+                  </div>
+                ) : submitResult ? (
+                  <div className="verified-banner" id="verified-rank-banner">
+                    <span className="verified-check">✓ 서버 궤적 검증 완료 · {submitResult.nickname}</span>
+                    <strong className="verified-rank">
+                      {playTab === 'daily_time_attack' ? '일간' : '주간'} #{submitResult.ranking.rank}위
+                      <span> / {submitResult.ranking.totalPlayers}명</span>
+                      {submitResult.ranking.isNewPersonalBest && (
+                        <em className="new-pb-tag">신기록!</em>
+                      )}
+                    </strong>
+                  </div>
+                ) : (
+                  <form className="nick-submit-form" onSubmit={handleSubmitRanking}>
+                    <input
+                      id="nickname-input"
+                      type="text"
+                      className="comic-input"
+                      value={nickname}
+                      onChange={(e) => setNickname(e.target.value)}
+                      placeholder="닉네임 입력 (2~16자)"
+                      minLength={2}
+                      maxLength={16}
+                      required
+                    />
+                    <button
+                      id="submit-ranking-btn"
+                      type="submit"
+                      className="btn-comic btn-mint"
+                      disabled={submitting || nickname.trim().length < 2}
+                    >
+                      {submitting ? '검증 중...' : '랭킹 등록'}
+                    </button>
+                  </form>
+                )}
+
+                {submitError && <p className="submit-error-text">{submitError}</p>}
+
+                <div className="result-actions">
+                  <button
+                    id="retry-after-result-btn"
+                    type="button"
+                    className="btn-comic btn-coral"
+                    onClick={() => void handleStartStopwatch()}
+                  >
+                    한 판 더! (다른 도형 소환)
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <>
+                {phase === 'relay_between' && (
+                  <div className="relay-flash-banner">
+                    이전 종목 <strong>{formatStopwatchMs(lastStageMs)}</strong> 클리어! 다음은{' '}
+                    <strong>{activeChallenge.title}</strong> — START를 누르세요!
+                  </div>
+                )}
+                <DeskActionStage
+                  key={`${playTab}-${stageIndex}-${activeChallengeId}-${phase === 'running' ? 'run' : 'idle'}`}
+                  challengeId={activeChallengeId}
+                  active={phase === 'running'}
+                  completed={actionDone}
+                  onComplete={handleActionComplete}
+                />
+              </>
+            )}
+          </div>
+
+          <div className="stopwatch-console">
+            <div className="stopwatch-lcd">
+              <span className="lcd-caption">
+                {phase === 'running'
+                  ? actionDone
+                    ? '미션 완료! 지금 STOP!'
+                    : '측정 중...'
+                  : phase === 'ceremony'
+                    ? 'DRAW CEREMONY!'
+                    : 'DESK STOPWATCH'}
+              </span>
+              <span className="lcd-digits" id="stopwatch-digits">
+                {formatStopwatchMs(phase === 'ready' ? 0 : elapsedMs)}
+              </span>
+            </div>
+
+            {phase === 'running' ? (
+              <button
+                id="stopwatch-stop-btn"
+                type="button"
+                className={`btn-slap ${actionDone ? 'btn-slap--ready' : 'btn-slap--wait'}`}
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  handleStopStopwatch();
+                }}
+              >
+                {actionDone ? 'STOP! 지금 탁!!' : 'STOP (아직 진행 중)'}
+              </button>
+            ) : (
+              <button
+                id="stopwatch-start-btn"
+                type="button"
+                className="btn-slap btn-slap--start"
+                disabled={startingApi || phase === 'ceremony'}
+                onClick={() => void handleStartStopwatch()}
+              >
+                {startingApi
+                  ? '준비 중...'
+                  : phase === 'relay_between'
+                    ? `${stageIndex + 1}단계 START · 탁!`
+                    : 'START · 탁! (Space)'}
+              </button>
+            )}
+          </div>
+        </section>
+
+        <LeaderboardPanel
+          mode={lbMode}
+          scope={lbScope}
+          data={lbData}
+          loading={lbLoading}
+          error={lbError}
+          currentNickname={nickname}
+          onModeChange={(m) => setLbMode(m)}
+          onScopeChange={(s) => setLbScope(s)}
+          onRefresh={() => void loadLeaderboard(lbMode, lbScope)}
+        />
+      </main>
+    </div>
+  );
+}
