@@ -5,6 +5,7 @@ export interface PropComponentProps {
   active: boolean;
   completed: boolean;
   onComplete: (actionCount: number) => void;
+  onRevert?: () => void;
 }
 
 /* 6. 캔 음료 치익! 따기 (Drag tab UP to pop soda can) */
@@ -88,30 +89,35 @@ export function OpenCanProp({ active, completed, onComplete }: PropComponentProp
   );
 }
 
-/* 7. 멀티탭 3개 다닥 끄기 (Tap 3 glowing red switches OFF) */
-export function PowerStripProp({ active, completed, onComplete }: PropComponentProps) {
+/* 7. 멀티탭 3개 다닥 끄기 (Bidirectional ON <-> OFF rocker switches) */
+export function PowerStripProp({ active, completed, onComplete, onRevert }: PropComponentProps) {
   const [switches, setSwitches] = useState<[boolean, boolean, boolean]>([true, true, true]);
-  const doneRef = useRef(false);
+  const clickCountRef = useRef(0);
 
   useEffect(() => {
     if (!active && !completed) {
       setSwitches([true, true, true]);
-      doneRef.current = false;
+      clickCountRef.current = 0;
     }
   }, [active, completed]);
 
   const toggleSwitch = (idx: 0 | 1 | 2) => {
-    if (!active || completed || doneRef.current) return;
-    if (!switches[idx]) return;
+    if (!active) return;
+    const wasAllOff = switches.every((v) => !v);
     const next: [boolean, boolean, boolean] = [...switches];
-    next[idx] = false;
+    next[idx] = !next[idx];
     setSwitches(next);
+    clickCountRef.current += 1;
+
+    const turnedOff = !next[idx];
     const offCount = next.filter((v) => !v).length;
-    comicSound.playPenClick(offCount);
+    comicSound.playPenClick(turnedOff ? offCount : 0);
+
     if (offCount === 3) {
-      doneRef.current = true;
       comicSound.playActionDone();
-      onComplete(3);
+      onComplete(Math.max(3, clickCountRef.current));
+    } else if (wasAllOff) {
+      onRevert?.();
     }
   };
 
@@ -120,7 +126,7 @@ export function PowerStripProp({ active, completed, onComplete }: PropComponentP
       <div className="power-strip-body">
         <div className="power-cord" aria-hidden="true" />
         {([0, 1, 2] as const).map((idx) => {
-          const isOn = completed ? false : switches[idx];
+          const isOn = active ? switches[idx] : completed ? false : switches[idx];
           return (
             <div key={idx} className="power-outlet">
               <div className="outlet-holes" aria-hidden="true">
@@ -131,7 +137,7 @@ export function PowerStripProp({ active, completed, onComplete }: PropComponentP
                 id={`power-switch-${idx}`}
                 type="button"
                 className={`rocker-switch ${isOn ? 'is-on' : 'is-off'}`}
-                disabled={!active || !isOn}
+                disabled={!active}
                 onPointerDown={(e) => {
                   e.preventDefault();
                   toggleSwitch(idx);
@@ -146,7 +152,7 @@ export function PowerStripProp({ active, completed, onComplete }: PropComponentP
       {!completed && (
         <p className="prop-cue">
           {active
-            ? `빨간 스위치 3개를 전부 끄세요! (${switches.filter((v) => !v).length}/3)`
+            ? `빨간 스위치 3개를 전부 끄세요! 다시 누르면 켜집니다 (${switches.filter((v) => !v).length}/3)`
             : 'START 후 멀티탭 스위치 3개를 모두 끄세요'}
         </p>
       )}

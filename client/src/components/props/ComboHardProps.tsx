@@ -54,10 +54,11 @@ export function PlugUsbProp({ active, completed, onComplete }: PropComponentProp
     if (!dragRef.current || doneRef.current) return;
     const wasTap = !dragRef.current.moved;
     dragRef.current = null;
-    if (wasTap && !flipped) {
-      setFlipped(true);
+    if (wasTap) {
+      const nextFlipped = !flipped;
+      setFlipped(nextFlipped);
       setWrongMsg(false);
-      comicSound.playPenClick(2);
+      comicSound.playPenClick(nextFlipped ? 2 : 0);
     } else if (!doneRef.current) {
       setOffsetX(0);
     }

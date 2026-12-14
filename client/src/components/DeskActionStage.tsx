@@ -30,6 +30,7 @@ interface DeskActionStageProps {
   active: boolean;
   completed: boolean;
   onComplete: (actionCount: number) => void;
+  onRevert?: () => void;
 }
 
 export function DeskActionStage({
@@ -37,6 +38,7 @@ export function DeskActionStage({
   active,
   completed,
   onComplete,
+  onRevert,
 }: DeskActionStageProps) {
   return (
     <div className={`desk-prop-stage ${active ? 'is-live' : ''} ${completed ? 'is-done' : ''}`}>
@@ -49,7 +51,9 @@ export function DeskActionStage({
 
       {/* Pack 2: Desk Plus */}
       {challengeId === 'open_can' && <OpenCanProp active={active} completed={completed} onComplete={onComplete} />}
-      {challengeId === 'power_strip' && <PowerStripProp active={active} completed={completed} onComplete={onComplete} />}
+      {challengeId === 'power_strip' && (
+        <PowerStripProp active={active} completed={completed} onComplete={onComplete} onRevert={onRevert} />
+      )}
       {challengeId === 'stop_alarm' && <StopAlarmProp active={active} completed={completed} onComplete={onComplete} />}
       {challengeId === 'peel_postit' && <PeelPostitProp active={active} completed={completed} onComplete={onComplete} />}
       {challengeId === 'sweep_eraser' && <SweepEraserProp active={active} completed={completed} onComplete={onComplete} />}

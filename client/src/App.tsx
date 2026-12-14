@@ -205,6 +205,11 @@ export default function App() {
     setActionDone(true);
   }, []);
 
+  const handleActionRevert = useCallback(() => {
+    actionDoneAtMsRef.current = null;
+    setActionDone(false);
+  }, []);
+
   const handleStopStopwatch = useCallback(() => {
     if (phase !== 'running') return;
     const stopAtMs = Math.max(1, Math.round(performance.now() - stageStartPerfRef.current));
@@ -584,6 +589,7 @@ export default function App() {
                   active={phase === 'running'}
                   completed={actionDone}
                   onComplete={handleActionComplete}
+                  onRevert={handleActionRevert}
                 />
               </>
             )}
