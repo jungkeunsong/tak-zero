@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -40,11 +41,22 @@ export interface LeaderboardRowDto {
   updatedAt: string;
 }
 
-export interface UpsertRankOutcome {
-  isNewPersonalBest: boolean;
-  rank: number;
-  totalPlayers: number;
-  periodKey: string;
+export type RecordRunOutcome =
+  | {
+      ok: true;
+      isNewPersonalBest: boolean;
+      rank: number;
+      totalPlayers: number;
+      periodKey: string;
+    }
+  | {
+      ok: false;
+      code: 'NICKNAME_TAKEN';
+      message: string;
+    };
+
+export function hashPlayerToken(token: string): string {
+  return crypto.createHash('sha256').update(token).digest('hex');
 }
 
 export class TakDatabase {
@@ -79,6 +91,7 @@ export class TakDatabase {
       CREATE TABLE IF NOT EXISTS runs (
         id TEXT PRIMARY KEY,
         session_id TEXT NOT NULL,
+        player_token_hash TEXT NOT NULL,
         nickname TEXT NOT NULL,
         mode TEXT NOT NULL CHECK (mode IN ('daily_time_attack', 'weekly_relay')),
         period_key TEXT NOT NULL,
@@ -97,6 +110,7 @@ export class TakDatabase {
 
       CREATE TABLE IF NOT EXISTS leaderboard_entries (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
+        player_token_hash TEXT NOT NULL,
         nickname TEXT NOT NULL,
         nickname_lower TEXT NOT NULL,
         mode TEXT NOT NULL CHECK (mode IN ('daily_time_attack', 'weekly_relay')),
@@ -112,6 +126,7 @@ export class TakDatabase {
         ceremony_bonus INTEGER NOT NULL,
         run_id TEXT NOT NULL,
         updated_at TEXT NOT NULL,
+        UNIQUE(player_token_hash, mode, period_key),
         UNIQUE(nickname_lower, mode, period_key)
       );
 
@@ -134,10 +149,10 @@ export class TakDatabase {
 
     const insert = this.db.prepare(`
       INSERT OR IGNORE INTO leaderboard_entries (
-        nickname, nickname_lower, mode, period_key, challenge_id,
+        player_token_hash, nickname, nickname_lower, mode, period_key, challenge_id,
         clear_time_ms, score, ceremony_shape, ceremony_tier, ceremony_symbol,
         ceremony_title, ceremony_quote, ceremony_bonus, run_id, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
 
     const nowIso = new Date(nowMs - 1000 * 60 * 14).toISOString();
@@ -153,16 +168,17 @@ export class TakDatabase {
     ];
 
     dailySeeds.forEach((s, idx) => {
+      const tokenHash = hashPlayerToken(`demo-bot:${s.nickname}`);
       const cer = evaluateCeremonyShapes(s.shapes, s.ms);
       insert.run(
-        s.nickname, s.nickname.toLowerCase(), 'daily_time_attack', daily.periodKey, todayChallenge,
+        tokenHash, s.nickname, s.nickname.toLowerCase(), 'daily_time_attack', daily.periodKey, todayChallenge,
         s.ms, 1200 + cer.bonusScore, cer.shape, cer.tier, cer.symbol,
         cer.title, cer.quote, cer.bonusScore, `seed-d-${idx}`, nowIso,
       );
       if (idx < 4) {
         const prevCer = evaluateCeremonyShapes(s.shapes, s.ms + 35);
         insert.run(
-          s.nickname, s.nickname.toLowerCase(), 'daily_time_attack', daily.previousPeriodKey, prevChallenge,
+          tokenHash, s.nickname, s.nickname.toLowerCase(), 'daily_time_attack', daily.previousPeriodKey, prevChallenge,
           s.ms + 35, 1150 + prevCer.bonusScore, prevCer.shape, prevCer.tier, prevCer.symbol,
           prevCer.title, prevCer.quote, prevCer.bonusScore, `seed-pd-${idx}`, prevIso,
         );
@@ -179,15 +195,16 @@ export class TakDatabase {
     ];
 
     weeklySeeds.forEach((s, idx) => {
+      const tokenHash = hashPlayerToken(`demo-bot:${s.nickname}`);
       const cer = evaluateCeremonyShapes(s.shapes, Math.round(s.totalMs / 5));
       insert.run(
-        s.nickname, s.nickname.toLowerCase(), 'weekly_relay', weekly.periodKey, null,
+        tokenHash, s.nickname, s.nickname.toLowerCase(), 'weekly_relay', weekly.periodKey, null,
         s.totalMs, s.score, cer.shape, cer.tier, cer.symbol,
         cer.title, cer.quote, cer.bonusScore, `seed-w-${idx}`, nowIso,
       );
       if (idx < 4) {
         insert.run(
-          s.nickname, s.nickname.toLowerCase(), 'weekly_relay', weekly.previousPeriodKey, null,
+          tokenHash, s.nickname, s.nickname.toLowerCase(), 'weekly_relay', weekly.previousPeriodKey, null,
           s.totalMs + 180, s.score - 210, cer.shape, cer.tier, cer.symbol,
           cer.title, cer.quote, cer.bonusScore, `seed-pw-${idx}`, prevIso,
         );
@@ -231,16 +248,50 @@ export class TakDatabase {
     return Number(res.changes) === 1;
   }
 
+  public isNicknameOwnedByAnother(params: {
+    playerTokenHash: string;
+    nickname: string;
+    mode: GameMode;
+    periodKey: string;
+  }): boolean {
+    const lower = params.nickname.toLowerCase();
+    const row = this.db
+      .prepare(
+        `SELECT player_token_hash FROM leaderboard_entries
+         WHERE nickname_lower = ? AND mode = ? AND period_key = ?`,
+      )
+      .get(lower, params.mode, params.periodKey) as { player_token_hash: string } | undefined;
+
+    return Boolean(row && row.player_token_hash !== params.playerTokenHash);
+  }
+
   public recordVerifiedRun(params: {
     runId: string;
     sessionId: string;
+    playerTokenHash: string;
     nickname: string;
     periodKey: string;
     metrics: VerifiedDailyMetrics | VerifiedRelayMetrics;
     nowMs: number;
-  }): UpsertRankOutcome {
+  }): RecordRunOutcome {
     const nowIso = new Date(params.nowMs).toISOString();
-    const { runId, sessionId, nickname, periodKey, metrics } = params;
+    const { runId, sessionId, playerTokenHash, nickname, periodKey, metrics } = params;
+    const lower = nickname.toLowerCase();
+
+    if (
+      this.isNicknameOwnedByAnother({
+        playerTokenHash,
+        nickname,
+        mode: metrics.mode,
+        periodKey,
+      })
+    ) {
+      return {
+        ok: false,
+        code: 'NICKNAME_TAKEN',
+        message: '이미 다른 플레이어가 사용 중인 닉네임입니다. 다른 닉네임을 입력해주세요.',
+      };
+    }
 
     const clearTimeMs = metrics.mode === 'daily_time_attack' ? metrics.clearTimeMs : metrics.totalTimeMs;
     const challengeId = metrics.mode === 'daily_time_attack' ? metrics.challengeId : null;
@@ -249,14 +300,15 @@ export class TakDatabase {
     this.db
       .prepare(
         `INSERT INTO runs (
-          id, session_id, nickname, mode, period_key, challenge_id,
+          id, session_id, player_token_hash, nickname, mode, period_key, challenge_id,
           clear_time_ms, score, ceremony_shape, ceremony_tier, ceremony_symbol,
           ceremony_title, ceremony_quote, ceremony_bonus, stage_times_json, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         runId,
         sessionId,
+        playerTokenHash,
         nickname,
         metrics.mode,
         periodKey,
@@ -273,14 +325,15 @@ export class TakDatabase {
         nowIso,
       );
 
-    const lower = nickname.toLowerCase();
     const existing = this.db
       .prepare(
         `SELECT id, clear_time_ms, score
          FROM leaderboard_entries
-         WHERE nickname_lower = ? AND mode = ? AND period_key = ?`,
+         WHERE player_token_hash = ? AND mode = ? AND period_key = ?`,
       )
-      .get(lower, metrics.mode, periodKey) as { id: number; clear_time_ms: number; score: number } | undefined;
+      .get(playerTokenHash, metrics.mode, periodKey) as
+      | { id: number; clear_time_ms: number; score: number }
+      | undefined;
 
     let isNewPersonalBest = false;
 
@@ -289,12 +342,13 @@ export class TakDatabase {
       this.db
         .prepare(
           `INSERT INTO leaderboard_entries (
-            nickname, nickname_lower, mode, period_key, challenge_id,
+            player_token_hash, nickname, nickname_lower, mode, period_key, challenge_id,
             clear_time_ms, score, ceremony_shape, ceremony_tier, ceremony_symbol,
             ceremony_title, ceremony_quote, ceremony_bonus, run_id, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
+          playerTokenHash,
           nickname,
           lower,
           metrics.mode,
@@ -323,7 +377,7 @@ export class TakDatabase {
         this.db
           .prepare(
             `UPDATE leaderboard_entries
-             SET nickname = ?, challenge_id = ?, clear_time_ms = ?, score = ?,
+             SET nickname = ?, nickname_lower = ?, challenge_id = ?, clear_time_ms = ?, score = ?,
                  ceremony_shape = ?, ceremony_tier = ?, ceremony_symbol = ?,
                  ceremony_title = ?, ceremony_quote = ?, ceremony_bonus = ?,
                  run_id = ?, updated_at = ?
@@ -331,6 +385,7 @@ export class TakDatabase {
           )
           .run(
             nickname,
+            lower,
             challengeId,
             clearTimeMs,
             metrics.score,
@@ -344,12 +399,18 @@ export class TakDatabase {
             nowIso,
             existing.id,
           );
+      } else {
+        // Still allow the owner to update their display nickname cleanly
+        this.db
+          .prepare(`UPDATE leaderboard_entries SET nickname = ?, nickname_lower = ? WHERE id = ?`)
+          .run(nickname, lower, existing.id);
       }
     }
 
     const board = this.getLeaderboard(metrics.mode, periodKey, 500);
     const idx = board.findIndex((e) => e.nickname.toLowerCase() === lower);
     return {
+      ok: true,
       isNewPersonalBest,
       rank: idx >= 0 ? idx + 1 : board.length,
       totalPlayers: board.length,

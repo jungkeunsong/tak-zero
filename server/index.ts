@@ -7,6 +7,7 @@ import express from 'express';
 import {
   CHALLENGES,
   TAK_CONFIG,
+  containsProfanity,
   getDailyChallengeId,
   getWeeklyRelayOrder,
   verifySubmission,
@@ -14,7 +15,7 @@ import {
   type GameMode,
   type StageRunPayload,
 } from '../shared/challenges.ts';
-import { TakDatabase } from './db.ts';
+import { TakDatabase, hashPlayerToken } from './db.ts';
 import { getDailyPeriodInfo, getWeeklyPeriodInfo } from './periods.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -23,6 +24,7 @@ const __dirname = path.dirname(__filename);
 export interface CreateAppOptions {
   dbPath?: string;
   seedInitialData?: boolean;
+  corsOrigins?: string[];
   nowProvider?: () => number;
 }
 
@@ -38,17 +40,50 @@ function sanitizeNickname(raw: unknown): string | null {
   return trimmed;
 }
 
+function sanitizePlayerToken(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (trimmed.length < 12 || trimmed.length > 128) return null;
+  if (!/^[a-zA-Z0-9_-]+$/.test(trimmed)) return null;
+  return trimmed;
+}
+
 export function createApp(options: CreateAppOptions = {}) {
-  const dbPath = options.dbPath ?? path.resolve(__dirname, '../data/tak-zero.sqlite');
+  const dbPath = options.dbPath ?? process.env.DB_PATH ?? path.resolve(__dirname, '../data/tak-zero.sqlite');
+  const seedInitialData =
+    options.seedInitialData !== undefined
+      ? options.seedInitialData
+      : process.env.SEED_DEMO !== 'false';
   const now = options.nowProvider ?? (() => Date.now());
   const db = new TakDatabase(dbPath, {
-    seedInitialData: options.seedInitialData,
+    seedInitialData,
     nowMs: now(),
   });
 
+  const configuredOrigins =
+    options.corsOrigins ??
+    (process.env.CORS_ORIGINS
+      ? process.env.CORS_ORIGINS.split(',').map((s) => s.trim()).filter(Boolean)
+      : []);
+
   const app = express();
-  app.use(cors());
-  app.use(express.json({ limit: '128kb' }));
+  app.set('trust proxy', 1);
+  app.use(
+    cors(
+      configuredOrigins.length > 0
+        ? {
+            origin: (origin, cb) => {
+              if (!origin || configuredOrigins.includes(origin)) {
+                cb(null, true);
+              } else {
+                cb(new Error('Not allowed by CORS'));
+              }
+            },
+          }
+        : undefined,
+    ),
+  );
+  app.use(express.json({ limit: '160kb' }));
 
   const rateBuckets = new Map<string, number[]>();
   function allowRate(key: string, maxReq: number, windowMs: number): boolean {
@@ -65,7 +100,11 @@ export function createApp(options: CreateAppOptions = {}) {
 
   app.get('/api/health', (_req, res) => {
     const currentMs = now();
-    res.json({ ok: true, serverTime: new Date(currentMs).toISOString() });
+    res.json({
+      ok: true,
+      serverTime: new Date(currentMs).toISOString(),
+      seedDemo: seedInitialData,
+    });
   });
 
   app.get('/api/today', (_req, res) => {
@@ -78,7 +117,8 @@ export function createApp(options: CreateAppOptions = {}) {
 
     res.json({
       serverTime: new Date(currentMs).toISOString(),
-      ceremonyDurationMs: TAK_CONFIG.CEREMONY_DRAW_DURATION_MS,
+      ceremonyIdleTimeoutMs: TAK_CONFIG.CEREMONY_IDLE_TIMEOUT_MS,
+      ceremonyMaxDrawTimeoutMs: TAK_CONFIG.CEREMONY_MAX_DRAW_TIMEOUT_MS,
       daily: {
         ...daily,
         challengeId: dailyChallengeId,
@@ -135,7 +175,8 @@ export function createApp(options: CreateAppOptions = {}) {
       periodKey,
       challenges,
       startedAtMs: currentMs,
-      ceremonyDurationMs: TAK_CONFIG.CEREMONY_DRAW_DURATION_MS,
+      ceremonyIdleTimeoutMs: TAK_CONFIG.CEREMONY_IDLE_TIMEOUT_MS,
+      ceremonyMaxDrawTimeoutMs: TAK_CONFIG.CEREMONY_MAX_DRAW_TIMEOUT_MS,
     });
   });
 
@@ -146,7 +187,8 @@ export function createApp(options: CreateAppOptions = {}) {
       return;
     }
 
-    const { runId, nickname: rawNickname, stages, ceremonyStrokes, ceremonyStroke } = req.body ?? {};
+    const { runId, nickname: rawNickname, playerToken: rawToken, stages, ceremonyStrokes, ceremonyStroke } =
+      req.body ?? {};
     if (typeof runId !== 'string' || !runId) {
       res.status(400).json({ error: 'MISSING_RUN_ID', message: '세션 ID가 필요합니다.' });
       return;
@@ -157,6 +199,23 @@ export function createApp(options: CreateAppOptions = {}) {
       res.status(400).json({
         error: 'INVALID_NICKNAME',
         message: '닉네임은 2~16자의 한글, 영문, 숫자, 공백, _, -만 가능합니다.',
+      });
+      return;
+    }
+
+    if (containsProfanity(nickname)) {
+      res.status(400).json({
+        error: 'INAPPROPRIATE_NICKNAME',
+        message: '사용할 수 없는 단어가 포함된 닉네임입니다. 다른 닉네임을 입력해주세요.',
+      });
+      return;
+    }
+
+    const playerToken = sanitizePlayerToken(rawToken);
+    if (!playerToken) {
+      res.status(400).json({
+        error: 'INVALID_PLAYER_TOKEN',
+        message: '기기 식별 토큰이 유효하지 않습니다. 새로고침 후 다시 시도해주세요.',
       });
       return;
     }
@@ -175,6 +234,24 @@ export function createApp(options: CreateAppOptions = {}) {
     const currentMs = now();
     if (currentMs > session.expires_at_ms) {
       res.status(410).json({ error: 'RUN_EXPIRED', message: '세션 유효 시간이 만료되었습니다.' });
+      return;
+    }
+
+    const playerTokenHash = hashPlayerToken(playerToken);
+
+    // Check nickname ownership BEFORE completing session so user can immediately retry with a different nickname!
+    if (
+      db.isNicknameOwnedByAnother({
+        playerTokenHash,
+        nickname,
+        mode: session.mode,
+        periodKey: session.period_key,
+      })
+    ) {
+      res.status(409).json({
+        error: 'NICKNAME_TAKEN',
+        message: '이미 다른 플레이어가 사용 중인 닉네임입니다. 다른 닉네임을 입력해주세요.',
+      });
       return;
     }
 
@@ -206,21 +283,32 @@ export function createApp(options: CreateAppOptions = {}) {
     }
 
     const savedRunId = crypto.randomUUID();
-    const ranking = db.recordVerifiedRun({
+    const recorded = db.recordVerifiedRun({
       runId: savedRunId,
       sessionId: runId,
+      playerTokenHash,
       nickname,
       periodKey: session.period_key,
       metrics: verification.metrics,
       nowMs: currentMs,
     });
 
+    if (!recorded.ok) {
+      res.status(409).json({ error: recorded.code, message: recorded.message });
+      return;
+    }
+
     res.status(201).json({
       verified: true,
       runId: savedRunId,
       nickname,
       metrics: verification.metrics,
-      ranking,
+      ranking: {
+        isNewPersonalBest: recorded.isNewPersonalBest,
+        rank: recorded.rank,
+        totalPlayers: recorded.totalPlayers,
+        periodKey: recorded.periodKey,
+      },
     });
   });
 
@@ -256,6 +344,14 @@ export function createApp(options: CreateAppOptions = {}) {
 
   const distDir = path.resolve(__dirname, '../client/dist');
   if (fs.existsSync(distDir)) {
+    app.get('/favicon.ico', (_req, res) => {
+      const svgFavicon = path.join(distDir, 'favicon.svg');
+      if (fs.existsSync(svgFavicon)) {
+        res.type('image/svg+xml').sendFile(svgFavicon);
+      } else {
+        res.status(204).end();
+      }
+    });
     app.use(express.static(distDir));
     app.get(/^(?!\/api).*/, (_req, res) => {
       res.sendFile(path.join(distDir, 'index.html'));

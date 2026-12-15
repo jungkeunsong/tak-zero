@@ -5,6 +5,7 @@ import {
   PACK_META,
   PACK_ORDER,
   calculateStageSpeedScore,
+  containsProfanity,
   evaluateCeremonyShapes,
   getChallengesByPack,
   type CeremonyShape,
@@ -27,19 +28,25 @@ import {
 import { CeremonySceneArt, CeremonyStage, StrokePreviewMini } from './components/CeremonyStage';
 import { DeskActionStage } from './components/DeskActionStage';
 import { LeaderboardPanel, formatStopwatchMs } from './components/LeaderboardPanel';
+import { getOrCreatePlayerToken } from './utils/playerToken';
+import { shareOrDownloadCard } from './utils/shareCard';
 import { comicSound } from './utils/sound';
 
 type PlayTab = 'daily_time_attack' | 'weekly_relay' | 'practice';
 type StagePhase = 'ready' | 'running' | 'foul' | 'relay_between' | 'ceremony' | 'result';
+type MobilePane = 'play' | 'ranking';
 
 const NICK_KEY = 'takzero_nickname';
 
 export default function App() {
   const [today, setToday] = useState<TodayResponse | null>(null);
   const [playTab, setPlayTab] = useState<PlayTab>('daily_time_attack');
+  const [mobilePane, setMobilePane] = useState<MobilePane>('play');
   const [practicePack, setPracticePack] = useState<ChallengePack>('desk_plus');
   const [practiceChallenge, setPracticeChallenge] = useState<ChallengeId>('open_can');
   const [muted, setMuted] = useState(() => comicSound.isMuted());
+  const [shareStatus, setShareStatus] = useState<string | null>(null);
+  const [sharing, setSharing] = useState(false);
 
   // Run & Stage state
   const [phase, setPhase] = useState<StagePhase>('ready');
@@ -273,6 +280,10 @@ export default function App() {
     if (!runId || !ceremonyDraw || playTab === 'practice' || submitting) return;
     const cleanNick = nickname.trim();
     if (cleanNick.length < 2) return;
+    if (containsProfanity(cleanNick)) {
+      setSubmitError('사용할 수 없는 단어가 포함된 닉네임입니다. 다른 닉네임을 입력해주세요.');
+      return;
+    }
 
     setSubmitting(true);
     setSubmitError(null);
@@ -280,6 +291,7 @@ export default function App() {
       const res = await submitRun({
         runId,
         nickname: cleanNick,
+        playerToken: getOrCreatePlayerToken(),
         stages: completedStages,
         ceremonyStrokes: ceremonyDraw.strokes,
       });
@@ -310,6 +322,17 @@ export default function App() {
     comicSound.setMuted(next);
   };
 
+  // Support shared friend challenge links (?challenge=plug_usb)
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const sharedChallenge = params.get('challenge') as ChallengeId | null;
+    if (sharedChallenge && sharedChallenge in CHALLENGES) {
+      setPlayTab('practice');
+      setPracticePack(CHALLENGES[sharedChallenge].pack);
+      setPracticeChallenge(sharedChallenge);
+    }
+  }, []);
+
   const totalRunMs = completedStages.reduce((sum, s) => sum + s.stopAtMs, 0);
   const relaySpeedScore = completedStages.reduce(
     (sum, s) => sum + calculateStageSpeedScore(s.challengeId, s.stopAtMs),
@@ -318,6 +341,44 @@ export default function App() {
   const avgStageMs = completedStages.length > 0 ? Math.round(totalRunMs / completedStages.length) : elapsedMs;
   const finalCeremony = ceremonyDraw ? evaluateCeremonyShapes(ceremonyDraw.shapes, avgStageMs) : null;
   const totalRelayScore = relaySpeedScore + (finalCeremony?.bonusScore ?? 0);
+
+  const handleShareCard = async () => {
+    if (!finalCeremony || !ceremonyDraw || sharing) return;
+    setSharing(true);
+    setShareStatus(null);
+    try {
+      const shareUrl =
+        playTab === 'practice'
+          ? `${window.location.origin}/?challenge=${activeChallengeId}`
+          : window.location.origin;
+
+      const outcome = await shareOrDownloadCard(
+        {
+          challengeTitle: playTab === 'weekly_relay' ? '주간 5종 릴레이' : activeChallenge.title,
+          primaryMetric:
+            playTab === 'weekly_relay'
+              ? `${totalRelayScore.toLocaleString()} PTS`
+              : formatStopwatchMs(totalRunMs),
+          ceremony: finalCeremony,
+          stroke: ceremonyDraw.strokes[0] ?? [],
+          nickname: submitResult?.nickname || nickname.trim() || undefined,
+          rankLabel: submitResult
+            ? `${playTab === 'daily_time_attack' ? '일간' : '주간'} #${submitResult.ranking.rank}위`
+            : undefined,
+        },
+        shareUrl,
+      );
+      setShareStatus(
+        outcome === 'shared'
+          ? '공유 완료!'
+          : '기록 카드 PNG 저장 & 도전 링크 복사 완료!',
+      );
+    } catch {
+      setShareStatus('카드 생성 중 오류가 발생했습니다.');
+    } finally {
+      setSharing(false);
+    }
+  };
 
   return (
     <div className="app-shell">
@@ -328,7 +389,7 @@ export default function App() {
           </div>
           <div>
             <h1 className="brand-title">탁! 0.초</h1>
-            <p className="brand-sub">방구석 0초컷 스톱워치 챌린지 · 1획 도형 소환 세레모니!</p>
+            <p className="brand-sub">방구석 0초컷 스톱워치 챌린지 · 한붓그리기 세레모니!</p>
           </div>
         </div>
 
@@ -370,7 +431,31 @@ export default function App() {
         </button>
       </header>
 
-      <main className="main-grid">
+      {/* Mobile 1-screen view toggle (hidden on desktop) */}
+      <div className="mobile-view-switch" role="tablist" aria-label="모바일 화면 전환">
+        <button
+          id="mobile-pane-play"
+          type="button"
+          role="tab"
+          aria-selected={mobilePane === 'play'}
+          className={`mobile-pane-btn ${mobilePane === 'play' ? 'is-active' : ''}`}
+          onClick={() => setMobilePane('play')}
+        >
+          🎮 플레이
+        </button>
+        <button
+          id="mobile-pane-ranking"
+          type="button"
+          role="tab"
+          aria-selected={mobilePane === 'ranking'}
+          className={`mobile-pane-btn ${mobilePane === 'ranking' ? 'is-active' : ''}`}
+          onClick={() => setMobilePane('ranking')}
+        >
+          🏆 실시간 랭킹
+        </button>
+      </div>
+
+      <main className={`main-grid mobile-pane--${mobilePane}`}>
         <section className="desk-column" aria-label="스톱워치 챌린지 책상">
           <div className="challenge-header-card">
             {playTab === 'practice' ? (
@@ -525,7 +610,7 @@ export default function App() {
 
                 {playTab === 'practice' ? (
                   <div className="practice-done-note">
-                    연습 모드 기록입니다. 5초 안에 여러 도형(◯ · V · ^ · ⚡ · ━ · 🌀)을 연속으로 그려 6종 풀합체에 도전해 보세요!
+                    연습 모드 기록입니다. 한붓으로 도형(◯→^→V 등)을 이어 그리면 여러 아이템이 한 번에 합체됩니다!
                   </div>
                 ) : submitResult ? (
                   <div className="verified-banner" id="verified-rank-banner">
@@ -563,15 +648,28 @@ export default function App() {
                 )}
 
                 {submitError && <p className="submit-error-text">{submitError}</p>}
+                {shareStatus && <p className="share-status-text">{shareStatus}</p>}
 
                 <div className="result-actions">
+                  <button
+                    id="share-card-btn"
+                    type="button"
+                    className="btn-comic btn-sunny"
+                    disabled={sharing}
+                    onClick={() => void handleShareCard()}
+                  >
+                    {sharing ? '카드 생성 중...' : '📸 기록 카드 공유'}
+                  </button>
                   <button
                     id="retry-after-result-btn"
                     type="button"
                     className="btn-comic btn-coral"
-                    onClick={() => void handleStartStopwatch()}
+                    onClick={() => {
+                      setShareStatus(null);
+                      void handleStartStopwatch();
+                    }}
                   >
-                    한 판 더! (다른 도형 소환)
+                    한 판 더!
                   </button>
                 </div>
               </div>

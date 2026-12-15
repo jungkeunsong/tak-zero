@@ -857,6 +857,25 @@
   background: linear-gradient(90deg, var(--coral), var(--sunny), var(--mint-bright));
 }
 
+.ceremony-timeout-hint {
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 800;
+  color: var(--ink-soft);
+  background: var(--surface-cream);
+  border: 1.5px solid hsl(28, 22%, 68%);
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ceremony-timeout-hint.is-low {
+  background: var(--coral-soft);
+  color: var(--coral-dark);
+  border-color: var(--coral);
+}
+
 .multi-draw-body {
   flex: 1;
   min-height: 162px;
@@ -875,6 +894,13 @@
   border: 2.5px dashed var(--ink);
   border-radius: 16px;
   overflow: hidden;
+  transition: border-style 120ms ease, box-shadow 120ms ease, background-color 120ms ease;
+}
+
+.draw-pad-wrap.is-drawing {
+  border-style: solid;
+  background-color: #fffbe8;
+  box-shadow: 0 0 0 3px hsla(44, 96%, 56%, 0.35);
 }
 
 .draw-pad-canvas {
@@ -1474,9 +1500,19 @@
   color: var(--danger);
 }
 
+.share-status-text {
+  margin: 0;
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: var(--mint);
+}
+
 .result-actions {
   display: flex;
   justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 /* Physical Stopwatch Console */
@@ -1594,6 +1630,11 @@
 .btn-mint {
   background: var(--mint-bright);
   color: white;
+}
+
+.btn-sunny {
+  background: var(--sunny);
+  color: var(--ink);
 }
 
 /* Leaderboard Panel */
@@ -1828,15 +1869,60 @@
   color: var(--ink-muted);
 }
 
+/* Mobile 1-Screen View Switcher (hidden on desktop) */
+.mobile-view-switch {
+  display: none;
+}
+
+.mobile-pane-btn {
+  border: none;
+  background: transparent;
+  color: var(--ink-soft);
+  font-size: 0.86rem;
+  font-weight: 900;
+  padding: 8px 10px;
+  border-radius: 9px;
+}
+
+.mobile-pane-btn.is-active {
+  background: var(--ink);
+  color: white;
+}
+
 @media (max-width: 980px) {
+  .mobile-view-switch {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px;
+    background: var(--surface-card);
+    border: var(--line-thick);
+    border-radius: 13px;
+    padding: 4px;
+    box-shadow: var(--shadow-comic-sm);
+    margin-bottom: 12px;
+  }
+
   .main-grid {
     grid-template-columns: 1fr;
+  }
+
+  .main-grid.mobile-pane--play .leaderboard-panel {
+    display: none;
+  }
+
+  .main-grid.mobile-pane--ranking .desk-column {
+    display: none;
   }
 }
 
 @media (max-width: 640px) {
   .app-shell {
-    padding: 12px 12px 24px;
+    padding: 10px 10px calc(20px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .top-bar {
+    gap: 8px;
+    padding: 10px 12px;
   }
 
   .stopwatch-console {
@@ -1849,5 +1935,59 @@
 
   .relay-step-name {
     font-size: 0.66rem;
+  }
+
+  .ceremony-draw-stage {
+    height: auto;
+    min-height: 290px;
+  }
+
+  .ceremony-topbar {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .multi-draw-body {
+    grid-template-columns: 1fr;
+  }
+
+  .draw-pad-wrap {
+    min-height: 175px;
+  }
+
+  .live-hero-preview {
+    flex-direction: row;
+    justify-content: space-between;
+    padding: 6px 10px;
+  }
+
+  .live-hero-meta {
+    width: auto;
+    text-align: right;
+  }
+
+  .ceremony-reveal {
+    height: auto;
+    min-height: 282px;
+  }
+
+  .reveal-center {
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .reveal-copy {
+    align-items: center;
+    text-align: center;
+  }
+
+  .result-top-row {
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+  }
+
+  .result-tag-row {
+    justify-content: center;
   }
 }

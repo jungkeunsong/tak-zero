@@ -12,7 +12,8 @@ import type {
 
 export interface TodayResponse {
   serverTime: string;
-  ceremonyDurationMs: number;
+  ceremonyIdleTimeoutMs: number;
+  ceremonyMaxDrawTimeoutMs: number;
   daily: {
     periodKey: string;
     previousPeriodKey: string;
@@ -41,7 +42,8 @@ export interface StartRunResponse {
   periodKey: string;
   challenges: ChallengeId[];
   startedAtMs: number;
-  ceremonyDurationMs: number;
+  ceremonyIdleTimeoutMs: number;
+  ceremonyMaxDrawTimeoutMs: number;
 }
 
 export interface SubmitRunResponse {
@@ -126,6 +128,7 @@ export async function startRun(mode: GameMode): Promise<StartRunResponse> {
 export async function submitRun(payload: {
   runId: string;
   nickname: string;
+  playerToken: string;
   stages: StageRunPayload[];
   ceremonyStrokes: StrokePoint[][];
 }): Promise<SubmitRunResponse> {

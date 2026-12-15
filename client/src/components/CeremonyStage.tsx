@@ -5,9 +5,10 @@ import {
   TAK_CONFIG,
   compactStroke,
   evaluateCeremonyShapes,
-  recognizeCeremonyShape,
+  recognizeOneStrokeShapes,
   type CeremonyShape,
   type StrokePoint,
+  type SummonedShape,
 } from '@shared/challenges';
 import { comicSound } from '../utils/sound';
 
@@ -17,78 +18,79 @@ interface CeremonyStageProps {
   onFinish: (strokes: StrokePoint[][], shapes: CeremonyShape[]) => void;
 }
 
+/**
+ * True One-Stroke (한붓그리기) Ceremony Stage:
+ * - No stressful racing countdown while you decide what to draw!
+ * - Draw 1 continuous stroke without lifting: draw 1 shape OR chain multiple shapes (e.g. ◯→^→V) in one fluid stroke!
+ * - Lifting the pen/finger immediately triggers the theatrical reveal!
+ * - Includes an automatic idle timeout (8s) and safety max-drawing timeout (10s) so it never hangs.
+ */
 export function CeremonyStage({ headlineMetric, referenceMs, onFinish }: CeremonyStageProps) {
   const [subPhase, setSubPhase] = useState<'drawing' | 'reveal'>('drawing');
-  const [remainingMs, setRemainingMs] = useState<number>(TAK_CONFIG.CEREMONY_DRAW_DURATION_MS);
-  const [summonedShapes, setSummonedShapes] = useState<Array<Exclude<CeremonyShape, 'none'>>>([]);
-  const [allStrokes, setAllStrokes] = useState<StrokePoint[][]>([]);
+  const [isDrawing, setIsDrawing] = useState(false);
+  const [timeoutRemainingSec, setTimeoutRemainingSec] = useState<number>(
+    Math.ceil(TAK_CONFIG.CEREMONY_IDLE_TIMEOUT_MS / 1000),
+  );
+  const [liveShapes, setLiveShapes] = useState<SummonedShape[]>([]);
+  const [finalStroke, setFinalStroke] = useState<StrokePoint[]>([]);
   const [toast, setToast] = useState<{ id: number; text: string } | null>(null);
   const [livePopKey, setLivePopKey] = useState(0);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const currentStrokeRef = useRef<StrokePoint[]>([]);
-  const strokesRef = useRef<StrokePoint[][]>([]);
-  const shapesRef = useRef<Array<Exclude<CeremonyShape, 'none'>>>([]);
+  const rawPointsRef = useRef<StrokePoint[]>([]);
   const isDrawingRef = useRef(false);
   const revealedRef = useRef(false);
+  const lastLiveCheckRef = useRef(0);
+  const prevShapesCountRef = useRef(0);
   const revealTimerRef = useRef<number | null>(null);
-  const clearCanvasTimerRef = useRef<number | null>(null);
+  const idleDeadlineRef = useRef<number>(performance.now() + TAK_CONFIG.CEREMONY_IDLE_TIMEOUT_MS);
 
-  const triggerReveal = useCallback(() => {
-    if (revealedRef.current) return;
-    revealedRef.current = true;
-    isDrawingRef.current = false;
+  const finalizeStrokeAndReveal = useCallback(
+    (points: StrokePoint[]) => {
+      if (revealedRef.current) return;
+      revealedRef.current = true;
+      isDrawingRef.current = false;
+      setIsDrawing(false);
 
-    // If user is mid-stroke when timer expires, include it!
-    if (currentStrokeRef.current.length >= 4 && strokesRef.current.length < TAK_CONFIG.MAX_CEREMONY_STROKES) {
-      const compacted = compactStroke(currentStrokeRef.current, 48);
-      const shape = recognizeCeremonyShape(compacted);
-      if (shape !== 'none') {
-        strokesRef.current = [...strokesRef.current, compacted];
-        shapesRef.current = [...shapesRef.current, shape];
-        setAllStrokes(strokesRef.current);
-        setSummonedShapes(shapesRef.current);
-      }
-      currentStrokeRef.current = [];
-    }
+      const compacted = points.length >= 4 ? compactStroke(points, 120) : [];
+      const detected = compacted.length >= 4 ? recognizeOneStrokeShapes(compacted) : [];
+      setFinalStroke(compacted);
+      setLiveShapes(detected);
+      setSubPhase('reveal');
 
-    setSubPhase('reveal');
-    const summary = evaluateCeremonyShapes(shapesRef.current, referenceMs);
-    comicSound.playCeremonySummon(summary.shape);
+      const summary = evaluateCeremonyShapes(detected, referenceMs);
+      comicSound.playCeremonySummon(summary.shape);
 
-    revealTimerRef.current = window.setTimeout(() => {
-      onFinish(strokesRef.current, shapesRef.current);
-    }, TAK_CONFIG.CEREMONY_REVEAL_DURATION_MS);
-  }, [onFinish, referenceMs]);
+      revealTimerRef.current = window.setTimeout(() => {
+        onFinish(compacted.length >= 4 ? [compacted] : [], detected);
+      }, TAK_CONFIG.CEREMONY_REVEAL_DURATION_MS);
+    },
+    [onFinish, referenceMs],
+  );
 
-  // 5.0s multi-summon drawing timer
+  // Calm safety timeout monitor (8s idle before drawing, or 10s max once drawing begins)
   useEffect(() => {
     if (subPhase !== 'drawing') return;
-    const startedAt = performance.now();
-    let rafId = 0;
+    idleDeadlineRef.current = performance.now() + TAK_CONFIG.CEREMONY_IDLE_TIMEOUT_MS;
 
-    const tick = () => {
-      const left = Math.max(0, TAK_CONFIG.CEREMONY_DRAW_DURATION_MS - (performance.now() - startedAt));
-      setRemainingMs(left);
-      if (left <= 0) {
-        triggerReveal();
-        return;
+    const timer = window.setInterval(() => {
+      const leftMs = Math.max(0, idleDeadlineRef.current - performance.now());
+      setTimeoutRemainingSec(Math.ceil(leftMs / 1000));
+      if (leftMs <= 0) {
+        finalizeStrokeAndReveal(rawPointsRef.current);
       }
-      rafId = window.requestAnimationFrame(tick);
-    };
+    }, 150);
 
-    rafId = window.requestAnimationFrame(tick);
-    return () => window.cancelAnimationFrame(rafId);
-  }, [subPhase, triggerReveal]);
+    return () => window.clearInterval(timer);
+  }, [subPhase, finalizeStrokeAndReveal]);
 
   useEffect(() => {
     return () => {
       if (revealTimerRef.current !== null) window.clearTimeout(revealTimerRef.current);
-      if (clearCanvasTimerRef.current !== null) window.clearTimeout(clearCanvasTimerRef.current);
     };
   }, []);
 
-  const drawCanvasStroke = useCallback((points: StrokePoint[], flashGold = false) => {
+  const drawCanvasStroke = useCallback((points: StrokePoint[]) => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
@@ -105,25 +107,20 @@ export function CeremonyStage({ headlineMetric, referenceMs, onFinish }: Ceremon
       ctx.lineTo(points[i].x, points[i].y);
     }
     ctx.strokeStyle = '#231c18';
-    ctx.lineWidth = flashGold ? 15 : 12;
+    ctx.lineWidth = 12;
     ctx.stroke();
 
     const grad = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
-    if (flashGold) {
-      grad.addColorStop(0, '#ffd23f');
-      grad.addColorStop(1, '#25b880');
-    } else {
-      grad.addColorStop(0, '#ff5c39');
-      grad.addColorStop(0.55, '#ffb800');
-      grad.addColorStop(1, '#25b880');
-    }
+    grad.addColorStop(0, '#ff5c39');
+    grad.addColorStop(0.5, '#ffb800');
+    grad.addColorStop(1, '#25b880');
     ctx.strokeStyle = grad;
-    ctx.lineWidth = flashGold ? 9 : 7;
+    ctx.lineWidth = 7;
     ctx.stroke();
 
     const last = points[points.length - 1];
     ctx.beginPath();
-    ctx.arc(last.x, last.y, 5.5, 0, Math.PI * 2);
+    ctx.arc(last.x, last.y, 6, 0, Math.PI * 2);
     ctx.fillStyle = '#fff';
     ctx.fill();
     ctx.lineWidth = 2.5;
@@ -142,72 +139,63 @@ export function CeremonyStage({ headlineMetric, referenceMs, onFinish }: Ceremon
 
   const handlePointerDown = (e: ReactPointerEvent<HTMLCanvasElement>) => {
     if (subPhase !== 'drawing' || revealedRef.current) return;
-    if (strokesRef.current.length >= TAK_CONFIG.MAX_CEREMONY_STROKES) return;
-    if (clearCanvasTimerRef.current !== null) {
-      window.clearTimeout(clearCanvasTimerRef.current);
-      clearCanvasTimerRef.current = null;
-    }
     e.currentTarget.setPointerCapture(e.pointerId);
     isDrawingRef.current = true;
+    setIsDrawing(true);
+    // Switch to generous max-drawing safety timeout once the player starts their one-stroke
+    idleDeadlineRef.current = performance.now() + TAK_CONFIG.CEREMONY_MAX_DRAW_TIMEOUT_MS;
+    prevShapesCountRef.current = 0;
+
     const pt = getLocalPoint(e);
-    currentStrokeRef.current = [pt];
+    rawPointsRef.current = [pt];
     drawCanvasStroke([pt]);
   };
 
   const handlePointerMove = (e: ReactPointerEvent<HTMLCanvasElement>) => {
     if (!isDrawingRef.current || subPhase !== 'drawing' || revealedRef.current) return;
     const pt = getLocalPoint(e);
-    currentStrokeRef.current.push(pt);
-    drawCanvasStroke(currentStrokeRef.current);
+    rawPointsRef.current.push(pt);
+    drawCanvasStroke(rawPointsRef.current);
+
+    // Live incremental preview while holding the one-stroke!
+    const now = performance.now();
+    if (rawPointsRef.current.length >= 10 && now - lastLiveCheckRef.current >= 110) {
+      lastLiveCheckRef.current = now;
+      const previewShapes = recognizeOneStrokeShapes(rawPointsRef.current);
+      if (previewShapes.length > 0) {
+        setLiveShapes(previewShapes);
+        if (previewShapes.length > prevShapesCountRef.current) {
+          prevShapesCountRef.current = previewShapes.length;
+          setLivePopKey((k) => k + 1);
+          const newest = previewShapes[previewShapes.length - 1];
+          const recipe = RECIPE_BY_SHAPE[newest];
+          comicSound.playPenClick(previewShapes.length);
+          setToast({
+            id: Date.now(),
+            text: `${recipe.symbol} ${recipe.itemName} 감지! (이어 그리면 합체!)`,
+          });
+        }
+      }
+    }
   };
 
   const handlePointerUp = () => {
     if (!isDrawingRef.current || subPhase !== 'drawing' || revealedRef.current) return;
     isDrawingRef.current = false;
+    setIsDrawing(false);
 
-    const raw = currentStrokeRef.current;
-    currentStrokeRef.current = [];
-    if (raw.length < 4) {
+    if (rawPointsRef.current.length < 4) {
+      // Accidental micro-tap: let player draw cleanly without losing ceremony
+      rawPointsRef.current = [];
       drawCanvasStroke([]);
       return;
     }
 
-    const compacted = compactStroke(raw, 48);
-    const shape = recognizeCeremonyShape(compacted);
-    if (shape === 'none') {
-      drawCanvasStroke([]);
-      return;
-    }
-
-    // Summon immediately and stack onto the live hero!
-    const alreadyHad = shapesRef.current.includes(shape);
-    strokesRef.current = [...strokesRef.current, compacted];
-    shapesRef.current = [...shapesRef.current, shape];
-    setAllStrokes(strokesRef.current);
-    setSummonedShapes(shapesRef.current);
-    setLivePopKey((k) => k + 1);
-    comicSound.playCeremonySummon(shape);
-
-    const recipe = RECIPE_BY_SHAPE[shape];
-    setToast({
-      id: Date.now(),
-      text: alreadyHad ? `${recipe.symbol} ${recipe.itemName} ×중첩!` : `${recipe.symbol} ${recipe.itemName} 소환!`,
-    });
-
-    // Brief golden flash then clear pad so player can immediately draw another shape!
-    drawCanvasStroke(raw, true);
-    clearCanvasTimerRef.current = window.setTimeout(() => {
-      drawCanvasStroke([]);
-      clearCanvasTimerRef.current = null;
-    }, 150);
-
-    // If player reached max strokes (10), jump right to finale reveal
-    if (strokesRef.current.length >= TAK_CONFIG.MAX_CEREMONY_STROKES) {
-      window.setTimeout(() => triggerReveal(), 220);
-    }
+    // One-stroke complete! Immediately summon all detected shapes!
+    finalizeStrokeAndReveal(rawPointsRef.current);
   };
 
-  const liveSummary = evaluateCeremonyShapes(summonedShapes, referenceMs);
+  const liveSummary = evaluateCeremonyShapes(liveShapes, referenceMs);
 
   if (subPhase === 'reveal') {
     return (
@@ -232,23 +220,19 @@ export function CeremonyStage({ headlineMetric, referenceMs, onFinish }: Ceremon
           </div>
           <div className="reveal-copy">
             <span className="breaking-tag">
-              {liveSummary.shapes.length >= 3
-                ? `★ ${liveSummary.shapes.length}종 합체 대폭발! ★`
+              {liveSummary.shapes.length >= 2
+                ? `★ 한붓 ${liveSummary.shapes.length}종 합체 성공! ★`
                 : liveSummary.shapes.includes('spiral')
                   ? '★ HIDDEN SUMMON ★'
                   : liveSummary.shapes.length === 0
-                    ? 'CEREMONY MISSED'
-                    : '소환 성공! 찰칵!'}
+                    ? 'TIMEOUT · 깜빡함'
+                    : '한붓 소환 성공! 찰칵!'}
             </span>
             <strong className="reveal-quote">“{liveSummary.quote}”</strong>
-            {allStrokes.length > 0 && (
-              <div className="drawn-gallery-row">
-                {allStrokes.slice(0, 5).map((st, idx) => (
-                  <StrokePreviewMini key={idx} stroke={st} size={32} />
-                ))}
-                {allStrokes.length > 5 && (
-                  <span className="more-strokes-pill">+{allStrokes.length - 5}</span>
-                )}
+            {finalStroke.length >= 2 && (
+              <div className="drawn-mini-wrap">
+                <span className="drawn-mini-label">내 한붓 궤적</span>
+                <StrokePreviewMini stroke={finalStroke} size={38} />
               </div>
             )}
           </div>
@@ -257,37 +241,24 @@ export function CeremonyStage({ headlineMetric, referenceMs, onFinish }: Ceremon
     );
   }
 
-  const pct = (remainingMs / TAK_CONFIG.CEREMONY_DRAW_DURATION_MS) * 100;
-  const uniqueSet = new Set(summonedShapes);
+  const uniqueSet = new Set(liveShapes);
 
   return (
     <div id="ceremony-stage" className="ceremony-draw-stage">
       <div className="ceremony-topbar">
         <span className="ceremony-record-pill">{headlineMetric}</span>
         <span className="ceremony-draw-title">
-          여러 도형을 연속으로 그려 합체 소환! ({uniqueSet.size}/6종)
+          {isDrawing
+            ? '손을 떼면 즉시 소환! 이어 그리면 합체!'
+            : '한붓그리기로 세레모니 소환!'}
         </span>
-        <div className="ceremony-top-right">
-          <span className="ceremony-timer-pill">{(remainingMs / 1000).toFixed(2)}s</span>
-          {summonedShapes.length > 0 && (
-            <button
-              id="finish-ceremony-now-btn"
-              type="button"
-              className="btn-finish-ceremony"
-              onClick={triggerReveal}
-            >
-              찰칵! 완료
-            </button>
-          )}
-        </div>
-      </div>
-
-      <div className="ceremony-gauge-track">
-        <div className="ceremony-gauge-fill" style={{ width: `${pct}%` }} />
+        <span className={`ceremony-timeout-hint ${timeoutRemainingSec <= 3 ? 'is-low' : ''}`}>
+          자동 종료 {timeoutRemainingSec}s
+        </span>
       </div>
 
       <div className="multi-draw-body">
-        <div className="draw-pad-wrap">
+        <div className={`draw-pad-wrap ${isDrawing ? 'is-drawing' : ''}`}>
           <canvas
             id="ceremony-draw-canvas"
             ref={canvasRef}
@@ -305,19 +276,19 @@ export function CeremonyStage({ headlineMetric, referenceMs, onFinish }: Ceremon
             </span>
           )}
           <span className="draw-pad-watermark" aria-hidden="true">
-            {summonedShapes.length === 0
-              ? '도형을 쓱 그려서 아이템 소환!'
-              : '다른 도형도 계속 그려 합체하세요!'}
+            {isDrawing
+              ? '한붓으로 이어 그리다가 손을 떼면 찰칵!'
+              : '손을 떼지 않고 1획으로 쓱! (예: ◯→^→V 연결)'}
           </span>
         </div>
 
-        <div className="live-hero-preview" aria-label="실시간 합체 세레모니 미리보기">
+        <div className="live-hero-preview" aria-label="실시간 한붓 합체 미리보기">
           <div key={livePopKey} className="live-hero-pop">
             <CeremonySceneArt shapes={liveSummary.shapes} width={172} />
           </div>
           <div className="live-hero-meta">
             <span className="live-combo-badge">
-              {uniqueSet.size === 0 ? '대기 중...' : `${liveSummary.symbol} +${liveSummary.bonusScore} PTS`}
+              {uniqueSet.size === 0 ? '한붓 대기 중...' : `${liveSummary.symbol} +${liveSummary.bonusScore} PTS`}
             </span>
           </div>
         </div>
@@ -404,7 +375,6 @@ export function CeremonySceneArt({
       className={`scene-svg ${hasLightning ? 'scene-svg--lightning' : ''}`}
       aria-hidden="true"
     >
-      {/* Layer 1: Background Effects (Spotlight / UFO Beam / Lightning Bolt) */}
       {hasCircle && (
         <polygon points="110,4 46,122 174,122" fill="#fff3b0" fillOpacity="0.65" />
       )}
@@ -421,10 +391,8 @@ export function CeremonySceneArt({
         />
       )}
 
-      {/* Desk surface */}
       <rect x="8" y="122" width="204" height="22" rx="6" fill="#e2c29b" stroke="#231c18" strokeWidth="3" />
 
-      {/* Desk slam shockwaves + flying mug when Lightning is active */}
       {hasLightning && (
         <g>
           <ellipse cx="64" cy="122" rx="26" ry="6.5" fill="none" stroke="#ff5c39" strokeWidth="2.8" />
@@ -437,9 +405,7 @@ export function CeremonySceneArt({
         </g>
       )}
 
-      {/* Layer 2: Hero Group (floats gently if UFO Spiral is active!) */}
       <g className={hasSpiral ? 'anim-ufo-float' : ''}>
-        {/* Royal Cape behind body */}
         {hasCrown && (
           <path
             d="M62 122 Q36 96 48 68 L172 68 Q184 96 158 122 Z"
@@ -449,7 +415,6 @@ export function CeremonySceneArt({
           />
         )}
 
-        {/* Body / Hoodie */}
         <path
           d="M76 122 C76 96 90 88 110 88 C130 88 144 96 144 122 Z"
           fill={foul || isEmpty ? '#9ea7b0' : hasLightning ? '#ff5c39' : hasCrown ? '#231c18' : hasCircle ? '#2b7cd3' : '#25b880'}
@@ -457,12 +422,10 @@ export function CeremonySceneArt({
           strokeWidth="3.2"
         />
 
-        {/* Royal collar trim */}
         {hasCrown && (
           <path d="M97 90 L110 110 L123 90" fill="#ffd23f" stroke="#231c18" strokeWidth="2.2" />
         )}
 
-        {/* Hero Arms */}
         {hasLightning ? (
           <g>
             <circle cx="64" cy="116" r="10.5" fill="#ffe2c6" stroke="#231c18" strokeWidth="3" />
@@ -488,10 +451,8 @@ export function CeremonySceneArt({
           </g>
         ) : null}
 
-        {/* Head */}
         <circle cx="110" cy="64" r="26" fill="#ffe2c6" stroke="#231c18" strokeWidth="3.2" />
 
-        {/* Hair (spiky gold when lightning!) */}
         {hasLightning ? (
           <polygon
             points="82,54 88,24 100,38 110,18 120,38 132,24 138,54"
@@ -507,7 +468,6 @@ export function CeremonySceneArt({
           />
         )}
 
-        {/* Eyes */}
         {foul ? (
           <g stroke="#231c18" strokeWidth="3" strokeLinecap="round">
             <line x1="95" y1="58" x2="103" y2="66" />
@@ -528,7 +488,6 @@ export function CeremonySceneArt({
           </g>
         )}
 
-        {/* Stackable Sunglasses (Circle) */}
         {hasCircle && (
           <g className="anim-drop-sunglasses">
             <rect x="81" y="52" width="26" height="15" rx="4" fill="#141414" stroke="#231c18" strokeWidth="2.8" />
@@ -539,7 +498,6 @@ export function CeremonySceneArt({
           </g>
         )}
 
-        {/* Stackable Laser Eyes (shoots right through sunglasses!) */}
         {hasLightning && (
           <g>
             <line x1="99" y1="61" x2="8" y2="75" stroke="#00d2ff" strokeWidth="4.8" strokeLinecap="round" />
@@ -549,7 +507,6 @@ export function CeremonySceneArt({
           </g>
         )}
 
-        {/* Mouth */}
         {foul ? (
           <path d="M98 79 Q110 71 122 79" fill="none" stroke="#231c18" strokeWidth="3" strokeLinecap="round" />
         ) : isEmpty ? (
@@ -565,7 +522,6 @@ export function CeremonySceneArt({
           <path d="M99 76 Q112 83 123 72" fill="none" stroke="#231c18" strokeWidth="3" strokeLinecap="round" />
         )}
 
-        {/* Stackable Royal Crown on Head */}
         {hasCrown && (
           <g className="anim-drop-crown">
             <polygon
@@ -582,7 +538,6 @@ export function CeremonySceneArt({
         )}
       </g>
 
-      {/* Layer 3: Hovering UFO at very top (Spiral) */}
       {hasSpiral && (
         <g className="anim-ufo-hover">
           <ellipse cx="110" cy="18" rx="20" ry="11" fill="#b3e5fc" stroke="#231c18" strokeWidth="2.8" />
@@ -593,7 +548,6 @@ export function CeremonySceneArt({
         </g>
       )}
 
-      {/* Layer 4: Stackable Desk Props (Golden Trophy on Right + Dropped Mic on Left) */}
       {hasTrophy && (
         <g className="anim-pop-trophy" transform="translate(10, 0)">
           <path d="M150 66 C140 66 140 84 153 86" fill="none" stroke="#f5a623" strokeWidth="4.2" />

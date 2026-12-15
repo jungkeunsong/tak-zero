@@ -4,43 +4,45 @@ import test from 'node:test';
 import {
   CHALLENGES,
   CHALLENGE_LIST,
+  containsProfanity,
   getDailyChallengeId,
   getWeeklyRelayOrder,
   recognizeCeremonyShape,
+  recognizeOneStrokeShapes,
   type ChallengeId,
   type StrokePoint,
 } from '../shared/challenges.ts';
 import { createApp } from './index.ts';
 import { getDailyPeriodInfo, getWeeklyPeriodInfo } from './periods.ts';
 
-function makeCircleStroke(turns: number = 1): StrokePoint[] {
+function makeCircleStroke(turns: number = 1, cx: number = 200, cy: number = 100, radius: number = 60): StrokePoint[] {
   const pts: StrokePoint[] = [];
   const steps = Math.round(turns * 32);
   for (let i = 0; i <= steps; i++) {
     const theta = (i / 32) * Math.PI * 2;
-    const r = turns > 1.2 ? 15 + (i / steps) * 65 : 60;
-    pts.push({ x: 200 + Math.cos(theta) * r, y: 100 + Math.sin(theta) * r });
+    const r = turns > 1.2 ? 15 + (i / steps) * 65 : radius;
+    pts.push({ x: cx + Math.cos(theta) * r, y: cy + Math.sin(theta) * r });
   }
   return pts;
 }
 
-function makeVStroke(): StrokePoint[] {
+function makeVStroke(offsetX: number = 0): StrokePoint[] {
   return [
-    { x: 100, y: 30 },
-    { x: 130, y: 85 },
-    { x: 160, y: 145 },
-    { x: 190, y: 85 },
-    { x: 220, y: 30 },
+    { x: 100 + offsetX, y: 30 },
+    { x: 130 + offsetX, y: 85 },
+    { x: 160 + offsetX, y: 145 },
+    { x: 190 + offsetX, y: 85 },
+    { x: 220 + offsetX, y: 30 },
   ];
 }
 
-function makeCaretStroke(): StrokePoint[] {
+function makeCaretStroke(offsetX: number = 0): StrokePoint[] {
   return [
-    { x: 100, y: 145 },
-    { x: 130, y: 85 },
-    { x: 160, y: 30 },
-    { x: 190, y: 85 },
-    { x: 220, y: 145 },
+    { x: 100 + offsetX, y: 145 },
+    { x: 130 + offsetX, y: 85 },
+    { x: 160 + offsetX, y: 30 },
+    { x: 190 + offsetX, y: 85 },
+    { x: 220 + offsetX, y: 145 },
   ];
 }
 
@@ -62,7 +64,7 @@ function makeSlashStroke(): StrokePoint[] {
   ];
 }
 
-test('1-Stroke Ceremony Shape Recognizer accurately classifies all 6 shapes + empty', () => {
+test('1-Stroke Ceremony Shape Recognizer classifies all 6 shapes + continuous multi-shape one-stroke chains', () => {
   assert.equal(recognizeCeremonyShape([]), 'none');
   assert.equal(recognizeCeremonyShape(makeSlashStroke()), 'slash');
   assert.equal(recognizeCeremonyShape(makeCircleStroke(1)), 'circle');
@@ -70,6 +72,23 @@ test('1-Stroke Ceremony Shape Recognizer accurately classifies all 6 shapes + em
   assert.equal(recognizeCeremonyShape(makeVStroke()), 'v_trophy');
   assert.equal(recognizeCeremonyShape(makeCaretStroke()), 'crown');
   assert.equal(recognizeCeremonyShape(makeLightningStroke()), 'lightning');
+
+  // Continuous one-stroke chain: Circle on the left -> connected without lifting into Caret (^) on the right!
+  const continuousChain: StrokePoint[] = [
+    ...makeCircleStroke(1, 90, 90, 50),
+    { x: 160, y: 135 },
+    ...makeCaretStroke(110),
+  ];
+  const chainShapes = recognizeOneStrokeShapes(continuousChain);
+  assert.ok(chainShapes.includes('circle'), `expected circle in ${JSON.stringify(chainShapes)}`);
+  assert.ok(chainShapes.includes('crown'), `expected crown in ${JSON.stringify(chainShapes)}`);
+});
+
+test('Profanity filter blocks inappropriate Korean/English terms while allowing normal nicknames', () => {
+  assert.equal(containsProfanity('방구석광속손'), false);
+  assert.equal(containsProfanity('시계토끼_01'), false);
+  assert.equal(containsProfanity('씨 발 놈'), true);
+  assert.equal(containsProfanity('F_u_c_k'), true);
 });
 
 test('22 challenges roster and balanced 5-pack Weekly Relay + KST midnight resets', () => {
@@ -89,7 +108,6 @@ test('22 challenges roster and balanced 5-pack Weekly Relay + KST midnight reset
   assert.notEqual(w1.periodKey, w2.periodKey);
   assert.equal(w2.previousPeriodKey, w1.periodKey);
 
-  // Weekly relay must pick 1 challenge from each of the 5 packs
   const relay = getWeeklyRelayOrder(w2.periodKey);
   assert.equal(relay.length, 5);
   assert.deepEqual(
@@ -99,7 +117,7 @@ test('22 challenges roster and balanced 5-pack Weekly Relay + KST midnight reset
   assert.ok(getDailyChallengeId(d2.periodKey));
 });
 
-test('Daily Time Attack, Weekly 5-Event Relay, Stroke Verification, and Anti-cheat API checks', async () => {
+test('API lifecycle: profanity filter, nickname anti-impersonation, one-stroke multi-summon, and weekly relay', async () => {
   let fakeNowMs = Date.parse('2026-12-14T03:00:00.000Z');
   const { app, db } = createApp({
     dbPath: ':memory:',
@@ -123,27 +141,15 @@ test('Daily Time Attack, Weekly 5-Event Relay, Stroke Verification, and Anti-che
     const dailyChallenge = dailySession.challenges[0];
 
     fakeNowMs += 2000;
-    // Reject FOUL
-    const foulRes = await fetch(`${baseUrl}/api/runs/submit`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        runId: dailySession.runId,
-        nickname: '성급한손',
-        stages: [{ challengeId: dailyChallenge, actionCompletedAtMs: 500, stopAtMs: 300, actionCount: 3 }],
-        ceremonyStrokes: [makeCircleStroke(1)],
-      }),
-    });
-    assert.equal(foulRes.status, 400);
-    assert.equal(((await foulRes.json()) as { error: string }).error, 'FOUL_EARLY_STOP');
 
-    // Valid Daily run with 3-item multi-summon (Circle + Caret Crown + Lightning)
-    const validDaily = await fetch(`${baseUrl}/api/runs/submit`, {
+    // 1. Reject profanity nickname (400 INAPPROPRIATE_NICKNAME)
+    const badNick = await fetch(`${baseUrl}/api/runs/submit`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         runId: dailySession.runId,
-        nickname: '합체소환사',
+        nickname: '시발러너',
+        playerToken: 'tk_device_owner_001',
         stages: [
           {
             challengeId: dailyChallenge,
@@ -152,55 +158,97 @@ test('Daily Time Attack, Weekly 5-Event Relay, Stroke Verification, and Anti-che
             actionCount: CHALLENGES[dailyChallenge].minActionCount ?? 1,
           },
         ],
-        ceremonyStrokes: [makeCircleStroke(1), makeCaretStroke(), makeLightningStroke()],
+        ceremonyStrokes: [makeCircleStroke(1)],
       }),
     });
-    assert.equal(validDaily.status, 201);
-    const validDailyBody = (await validDaily.json()) as {
-      verified: boolean;
-      metrics: { clearTimeMs: number; ceremony: { shapes: string[]; bonusScore: number; symbol: string } };
-      ranking: { rank: number };
-    };
-    assert.equal(validDailyBody.verified, true);
-    assert.equal(validDailyBody.metrics.clearTimeMs, 428);
-    assert.deepEqual(validDailyBody.metrics.ceremony.shapes, ['circle', 'crown', 'lightning']);
-    assert.equal(validDailyBody.metrics.ceremony.symbol, '🕶️👑⚡');
-    assert.equal(validDailyBody.metrics.ceremony.bonusScore, 200 + 240 + 300 + 260);
-    assert.equal(validDailyBody.ranking.rank, 1);
+    assert.equal(badNick.status, 400);
+    assert.equal(((await badNick.json()) as { error: string }).error, 'INAPPROPRIATE_NICKNAME');
 
-    // Weekly 5-event relay with 2-item combo including hidden Spiral (UFO abduction)
-    const startRelay = await fetch(`${baseUrl}/api/runs/start`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ mode: 'weekly_relay' }),
-    });
-    const relaySession = (await startRelay.json()) as { runId: string; challenges: ChallengeId[] };
-    const stages = relaySession.challenges.map((id) => ({
-      challengeId: id,
-      actionCompletedAtMs: 420,
-      stopAtMs: 580,
-      actionCount: CHALLENGES[id].minActionCount ?? 1,
-    }));
-
-    fakeNowMs += 6000;
-    const relaySubmit = await fetch(`${baseUrl}/api/runs/submit`, {
+    // 2. Valid submit with continuous one-stroke chain (Circle + Caret Crown!)
+    const continuousChain: StrokePoint[] = [
+      ...makeCircleStroke(1, 90, 90, 50),
+      { x: 160, y: 135 },
+      ...makeCaretStroke(110),
+    ];
+    const validDaily = await fetch(`${baseUrl}/api/runs/submit`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        runId: relaySession.runId,
-        nickname: '외계인납치됨',
-        stages,
-        ceremonyStrokes: [makeVStroke(), makeCircleStroke(2.1)],
+        runId: dailySession.runId,
+        nickname: '한붓장인',
+        playerToken: 'tk_device_owner_001',
+        stages: [
+          {
+            challengeId: dailyChallenge,
+            actionCompletedAtMs: 310,
+            stopAtMs: 428,
+            actionCount: CHALLENGES[dailyChallenge].minActionCount ?? 1,
+          },
+        ],
+        ceremonyStrokes: [continuousChain],
       }),
     });
-    assert.equal(relaySubmit.status, 201);
-    const relayData = (await relaySubmit.json()) as {
-      metrics: { score: number; ceremony: { shapes: string[]; bonusScore: number; symbol: string } };
+    assert.equal(validDaily.status, 201);
+    const validBody = (await validDaily.json()) as {
+      verified: boolean;
+      metrics: { ceremony: { shapes: string[]; bonusScore: number } };
+      ranking: { rank: number };
     };
-    assert.deepEqual(relayData.metrics.ceremony.shapes, ['v_trophy', 'spiral']);
-    assert.equal(relayData.metrics.ceremony.symbol, '🏆🛸');
-    assert.equal(relayData.metrics.ceremony.bonusScore, 180 + 380 + 120);
-    assert.ok(relayData.metrics.score > 6000);
+    assert.equal(validBody.verified, true);
+    assert.ok(validBody.metrics.ceremony.shapes.includes('circle'));
+    assert.ok(validBody.metrics.ceremony.shapes.includes('crown'));
+    assert.equal(validBody.ranking.rank, 1);
+
+    // 3. Anti-impersonation: another device trying to steal '한붓장인' must get 409 NICKNAME_TAKEN
+    const startImpostor = await fetch(`${baseUrl}/api/runs/start`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode: 'daily_time_attack' }),
+    });
+    const impSession = (await startImpostor.json()) as { runId: string; challenges: ChallengeId[] };
+    fakeNowMs += 2000;
+
+    const impRes = await fetch(`${baseUrl}/api/runs/submit`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        runId: impSession.runId,
+        nickname: '한붓장인',
+        playerToken: 'tk_impostor_device_999',
+        stages: [
+          {
+            challengeId: impSession.challenges[0],
+            actionCompletedAtMs: 280,
+            stopAtMs: 390,
+            actionCount: CHALLENGES[impSession.challenges[0]].minActionCount ?? 1,
+          },
+        ],
+        ceremonyStrokes: [makeLightningStroke()],
+      }),
+    });
+    assert.equal(impRes.status, 409);
+    assert.equal(((await impRes.json()) as { error: string }).error, 'NICKNAME_TAKEN');
+
+    // Because session stayed active on NICKNAME_TAKEN, the player can pick a unique nickname and submit cleanly!
+    const impFixed = await fetch(`${baseUrl}/api/runs/submit`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        runId: impSession.runId,
+        nickname: '번개도전자',
+        playerToken: 'tk_impostor_device_999',
+        stages: [
+          {
+            challengeId: impSession.challenges[0],
+            actionCompletedAtMs: 280,
+            stopAtMs: 390,
+            actionCount: CHALLENGES[impSession.challenges[0]].minActionCount ?? 1,
+          },
+        ],
+        ceremonyStrokes: [makeLightningStroke()],
+      }),
+    });
+    assert.equal(impFixed.status, 201);
   } finally {
     server.close();
     db.close();

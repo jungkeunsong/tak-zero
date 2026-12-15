@@ -1,11 +1,12 @@
 import {
-  recognizeCeremonyShape,
+  recognizeOneStrokeShapes,
   type CeremonyShape,
   type StrokePoint,
 } from './shapeRecognizer.ts';
 
-export type { CeremonyShape, StrokePoint } from './shapeRecognizer.ts';
-export { compactStroke, recognizeCeremonyShape } from './shapeRecognizer.ts';
+export type { CeremonyShape, StrokePoint, SummonedShape } from './shapeRecognizer.ts';
+export { compactStroke, recognizeCeremonyShape, recognizeOneStrokeShapes } from './shapeRecognizer.ts';
+export { containsProfanity } from './profanity.ts';
 
 export type GameMode = 'daily_time_attack' | 'weekly_relay';
 
@@ -389,10 +390,11 @@ export const RECIPE_BY_SHAPE: Record<Exclude<CeremonyShape, 'none'>, CeremonyRec
 };
 
 export const TAK_CONFIG = {
-  CEREMONY_DRAW_DURATION_MS: 5000,
-  CEREMONY_REVEAL_DURATION_MS: 1600,
-  MAX_CEREMONY_STROKES: 10,
-  MAX_POINTS_PER_STROKE: 80,
+  CEREMONY_IDLE_TIMEOUT_MS: 8000,
+  CEREMONY_MAX_DRAW_TIMEOUT_MS: 10000,
+  CEREMONY_REVEAL_DURATION_MS: 1650,
+  MAX_CEREMONY_STROKES: 4,
+  MAX_POINTS_PER_STROKE: 160,
   CLOCK_TOLERANCE_MS: 2500,
 } as const;
 
@@ -677,7 +679,7 @@ export function verifySubmission(params: {
     return { ok: false, code: 'CLOCK_MISMATCH', message: '서버 경과 시간과 제출된 기록이 일치하지 않습니다.' };
   }
 
-  const recognizedShapes = ceremonyStrokes.map((stroke) => recognizeCeremonyShape(stroke));
+  const recognizedShapes = ceremonyStrokes.flatMap((stroke) => recognizeOneStrokeShapes(stroke));
 
   if (mode === 'daily_time_attack') {
     const onlyStage = stages[0];
