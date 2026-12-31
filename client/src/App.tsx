@@ -31,6 +31,7 @@ import { CeremonySceneArt, CeremonyStage, StrokePreviewMini } from './components
 import { DeskActionStage } from './components/DeskActionStage';
 import { LeaderboardPanel, formatStopwatchMs } from './components/LeaderboardPanel';
 import { getOrCreatePlayerToken } from './utils/playerToken';
+import { recordPlayAndGetNudge, type ModeNudge } from './utils/modeNudge';
 import { copyChallengeText, shareOrDownloadCard, type ShareCardParams } from './utils/shareCard';
 import { comicSound } from './utils/sound';
 
@@ -55,6 +56,7 @@ export default function App() {
   const [muted, setMuted] = useState(() => comicSound.isMuted());
   const [shareStatus, setShareStatus] = useState<string | null>(null);
   const [sharing, setSharing] = useState(false);
+  const [modeNudge, setModeNudge] = useState<ModeNudge | null>(null);
 
   // Run & Stage state
   const [phase, setPhase] = useState<StagePhase>('ready');
@@ -182,6 +184,7 @@ export default function App() {
     setSubmitResult(null);
     setSubmitError(null);
     setStatusError(null);
+    setModeNudge(null);
     actionDoneAtMsRef.current = null;
     actionCountRef.current = 0;
   }, []);
@@ -283,10 +286,15 @@ export default function App() {
     setPhase('ceremony');
   }, [actionDone, activeChallengeId, completedStages, phase, playTab, relayQueue.length, stageIndex]);
 
-  const handleCeremonyFinish = useCallback((strokes: StrokePoint[][], shapes: CeremonyShape[]) => {
-    setCeremonyDraw({ strokes, shapes });
-    setPhase('result');
-  }, []);
+  const handleCeremonyFinish = useCallback(
+    (strokes: StrokePoint[][], shapes: CeremonyShape[]) => {
+      setCeremonyDraw({ strokes, shapes });
+      const nudge = recordPlayAndGetNudge(playTab, today?.daily.cycleHours ?? 3);
+      setModeNudge(nudge);
+      setPhase('result');
+    },
+    [playTab, today?.daily.cycleHours],
+  );
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -834,6 +842,46 @@ export default function App() {
                 {submitError && <p className="submit-error-text">{submitError}</p>}
                 {shareStatus && <p className="share-status-text">{shareStatus}</p>}
 
+                {modeNudge && (
+                  <div className="mode-nudge-card" id="mode-nudge-card" role="status" aria-live="polite">
+                    <div className="mode-nudge-top">
+                      <span className="mode-nudge-badge">{modeNudge.badge}</span>
+                      <button
+                        id="nudge-dismiss-btn"
+                        type="button"
+                        className="mode-nudge-close"
+                        aria-label="추천 닫기"
+                        onClick={() => setModeNudge(null)}
+                      >
+                        ✕
+                      </button>
+                    </div>
+                    <h4 className="mode-nudge-title">{modeNudge.title}</h4>
+                    <p className="mode-nudge-body">{modeNudge.body}</p>
+                    <div className="mode-nudge-actions">
+                      <button
+                        type="button"
+                        className="btn-text-link"
+                        onClick={() => setModeNudge(null)}
+                      >
+                        나중에 할게요
+                      </button>
+                      <button
+                        id="nudge-accept-btn"
+                        type="button"
+                        className="btn-comic btn-mint"
+                        onClick={() => {
+                          const nextTab = modeNudge.targetTab;
+                          setModeNudge(null);
+                          handleTabChange(nextTab);
+                        }}
+                      >
+                        {modeNudge.ctaLabel}
+                      </button>
+                    </div>
+                  </div>
+                )}
+
                 <div className="result-actions">
                   <button
                     id="copy-challenge-btn"
@@ -858,6 +906,7 @@ export default function App() {
                     className="btn-comic btn-coral"
                     onClick={() => {
                       setShareStatus(null);
+                      setModeNudge(null);
                       void handleStartStopwatch();
                     }}
                   >
