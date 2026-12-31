@@ -208,3 +208,155 @@ test('Cloudflare Worker + D1 full lifecycle: daily run, one-stroke combo, anti-i
   );
   assert.equal(noDbRes.status, 503);
 });
+
+test('Cloudflare Worker + D1 4-digit PIN auth allows same player across different devices and blocks wrong PIN', async () => {
+  const db = createMockD1Database();
+  const env: WorkerEnv = { DB: db, SEED_DEMO: 'false' };
+  let fakeNow = Date.UTC(2026, 11, 31, 7, 0, 0);
+  const now = () => fakeNow;
+
+  // Device A registers nickname + 4-digit PIN
+  const loginA = await handleWorkerRequest(
+    new Request('https://tak-zero.example.workers.dev/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ nickname: '핀인증유저', pin: '0801' }),
+    }),
+    env,
+    now,
+  );
+  assert.equal(loginA.status, 200);
+  const loginAData = (await loginA.json()) as { status: string; nickname: string };
+  assert.equal(loginAData.status, 'registered');
+  assert.equal(loginAData.nickname, '핀인증유저');
+
+  // Device A submits a daily run
+  const s1 = (await (
+    await handleWorkerRequest(
+      new Request('https://tak-zero.example.workers.dev/api/runs/start', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode: 'daily_time_attack' }),
+      }),
+      env,
+      now,
+    )
+  ).json()) as { runId: string; challenges: Array<keyof typeof CHALLENGES> };
+
+  fakeNow += 3000;
+  const ch = CHALLENGES[s1.challenges[0]];
+  const slowDone = ch.minPlausibleMs + 500;
+  const slowStop = slowDone + 150;
+
+  const subA = await handleWorkerRequest(
+    new Request('https://tak-zero.example.workers.dev/api/runs/submit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        runId: s1.runId,
+        nickname: '핀인증유저',
+        pin: '0801',
+        playerToken: 'device-A-token-111111',
+        stages: [{ challengeId: ch.id, actionCompletedAtMs: slowDone, stopAtMs: slowStop, actionCount: ch.minActionCount ?? 1 }],
+        ceremonyStrokes: [makeCircleStroke()],
+      }),
+    }),
+    env,
+    now,
+  );
+  assert.equal(subA.status, 201);
+
+  // Device B (different playerToken) starts a run
+  const s2 = (await (
+    await handleWorkerRequest(
+      new Request('https://tak-zero.example.workers.dev/api/runs/start', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode: 'daily_time_attack' }),
+      }),
+      env,
+      now,
+    )
+  ).json()) as { runId: string; challenges: Array<keyof typeof CHALLENGES> };
+
+  fakeNow += 3000;
+  const fastDone = ch.minPlausibleMs + 150;
+  const fastStop = fastDone + 100;
+
+  // Device B with WRONG PIN gets 401 INVALID_PIN (session stays active)
+  const wrongPin = await handleWorkerRequest(
+    new Request('https://tak-zero.example.workers.dev/api/runs/submit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        runId: s2.runId,
+        nickname: '핀인증유저',
+        pin: '9999',
+        playerToken: 'device-B-token-222222',
+        stages: [{ challengeId: ch.id, actionCompletedAtMs: fastDone, stopAtMs: fastStop, actionCount: ch.minActionCount ?? 1 }],
+        ceremonyStrokes: [makeCircleStroke()],
+      }),
+    }),
+    env,
+    now,
+  );
+  assert.equal(wrongPin.status, 401);
+  assert.equal(((await wrongPin.json()) as { error: string }).error, 'INVALID_PIN');
+
+  // Device B with NO PIN gets 401 PIN_REQUIRED
+  const noPin = await handleWorkerRequest(
+    new Request('https://tak-zero.example.workers.dev/api/runs/submit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        runId: s2.runId,
+        nickname: '핀인증유저',
+        playerToken: 'device-B-token-222222',
+        stages: [{ challengeId: ch.id, actionCompletedAtMs: fastDone, stopAtMs: fastStop, actionCount: ch.minActionCount ?? 1 }],
+        ceremonyStrokes: [makeCircleStroke()],
+      }),
+    }),
+    env,
+    now,
+  );
+  assert.equal(noPin.status, 401);
+  assert.equal(((await noPin.json()) as { error: string }).error, 'PIN_REQUIRED');
+
+  // Device B retries SAME session with CORRECT PIN -> updates same leaderboard row (totalPlayers still 1!)
+  const subB = await handleWorkerRequest(
+    new Request('https://tak-zero.example.workers.dev/api/runs/submit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        runId: s2.runId,
+        nickname: '핀인증유저',
+        pin: '0801',
+        playerToken: 'device-B-token-222222',
+        stages: [{ challengeId: ch.id, actionCompletedAtMs: fastDone, stopAtMs: fastStop, actionCount: ch.minActionCount ?? 1 }],
+        ceremonyStrokes: [makeCircleStroke()],
+      }),
+    }),
+    env,
+    now,
+  );
+  assert.equal(subB.status, 201);
+  const subBData = (await subB.json()) as { ranking: { isNewPersonalBest: boolean; totalPlayers: number; rank: number } };
+  assert.equal(subBData.ranking.isNewPersonalBest, true);
+  assert.equal(subBData.ranking.totalPlayers, 1);
+  assert.equal(subBData.ranking.rank, 1);
+
+  // Device B login check confirms verified status & returns updated dailyBestMs
+  const loginB = await handleWorkerRequest(
+    new Request('https://tak-zero.example.workers.dev/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ nickname: '핀인증유저', pin: '0801' }),
+    }),
+    env,
+    now,
+  );
+  assert.equal(loginB.status, 200);
+  const loginBData = (await loginB.json()) as { status: string; dailyBestMs: number | null };
+  assert.equal(loginBData.status, 'verified');
+  assert.equal(loginBData.dailyBestMs, fastStop);
+});

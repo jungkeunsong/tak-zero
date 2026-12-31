@@ -48,6 +48,13 @@ function sanitizePlayerToken(raw: unknown): string | null {
   return trimmed;
 }
 
+function sanitizePin(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!/^\d{4}$/.test(trimmed)) return null;
+  return trimmed;
+}
+
 export function createApp(options: CreateAppOptions = {}) {
   const dbPath = options.dbPath ?? process.env.DB_PATH ?? path.resolve(__dirname, '../data/tak-zero.sqlite');
   const seedInitialData =
@@ -134,6 +141,59 @@ export function createApp(options: CreateAppOptions = {}) {
     });
   });
 
+  app.post('/api/auth/login', (req, res) => {
+    const ip = req.ip ?? 'local';
+    if (!allowRate(`auth:${ip}`, 30, 60_000)) {
+      res.status(429).json({ error: 'RATE_LIMITED', message: '인증 시도가 너무 많습니다. 잠시 후 다시 시도해주세요.' });
+      return;
+    }
+
+    const nickname = sanitizeNickname(req.body?.nickname);
+    if (!nickname) {
+      res.status(400).json({
+        error: 'INVALID_NICKNAME',
+        message: '닉네임은 2~16자의 한글, 영문, 숫자, 공백, _, -만 가능합니다.',
+      });
+      return;
+    }
+
+    if (containsProfanity(nickname)) {
+      res.status(400).json({
+        error: 'INAPPROPRIATE_NICKNAME',
+        message: '사용할 수 없는 단어가 포함된 닉네임입니다. 다른 닉네임을 입력해주세요.',
+      });
+      return;
+    }
+
+    const pin = sanitizePin(req.body?.pin);
+    if (!pin) {
+      res.status(400).json({
+        error: 'INVALID_PIN_FORMAT',
+        message: '본인 확인용 4자리 숫자 PIN (예: 1234)을 입력해주세요.',
+      });
+      return;
+    }
+
+    const auth = db.authenticateOrRegisterPlayer({
+      nickname,
+      pin,
+      nowMs: now(),
+    });
+
+    if (!auth.ok) {
+      res.status(401).json({ error: auth.code, message: auth.message });
+      return;
+    }
+
+    res.json({
+      ok: true,
+      status: auth.status,
+      nickname: auth.nickname,
+      dailyBestMs: auth.dailyBestMs,
+      weeklyBestScore: auth.weeklyBestScore,
+    });
+  });
+
   app.post('/api/runs/start', (req, res) => {
     const ip = req.ip ?? 'local';
     if (!allowRate(`start:${ip}`, 90, 60_000)) {
@@ -187,7 +247,7 @@ export function createApp(options: CreateAppOptions = {}) {
       return;
     }
 
-    const { runId, nickname: rawNickname, playerToken: rawToken, stages, ceremonyStrokes, ceremonyStroke } =
+    const { runId, nickname: rawNickname, pin: rawPin, playerToken: rawToken, stages, ceremonyStrokes, ceremonyStroke } =
       req.body ?? {};
     if (typeof runId !== 'string' || !runId) {
       res.status(400).json({ error: 'MISSING_RUN_ID', message: '세션 ID가 필요합니다.' });
@@ -237,13 +297,42 @@ export function createApp(options: CreateAppOptions = {}) {
       return;
     }
 
-    const playerTokenHash = hashPlayerToken(playerToken);
+    let effectiveTokenHash = hashPlayerToken(playerToken);
+    let canonicalNickname = nickname;
+
+    if (rawPin !== undefined && rawPin !== null && String(rawPin).trim() !== '') {
+      const pin = sanitizePin(rawPin);
+      if (!pin) {
+        res.status(400).json({
+          error: 'INVALID_PIN_FORMAT',
+          message: '본인 확인용 4자리 숫자 PIN (예: 1234)을 입력해주세요.',
+        });
+        return;
+      }
+      const auth = db.authenticateOrRegisterPlayer({
+        nickname,
+        pin,
+        nowMs: currentMs,
+      });
+      if (!auth.ok) {
+        res.status(401).json({ error: auth.code, message: auth.message });
+        return;
+      }
+      effectiveTokenHash = auth.accountHash;
+      canonicalNickname = auth.nickname;
+    } else if (db.hasRegisteredPlayer(nickname)) {
+      res.status(401).json({
+        error: 'PIN_REQUIRED',
+        message: '4자리 PIN으로 보호된 닉네임입니다. PIN 번호를 입력해주세요.',
+      });
+      return;
+    }
 
     // Check nickname ownership BEFORE completing session so user can immediately retry with a different nickname!
     if (
       db.isNicknameOwnedByAnother({
-        playerTokenHash,
-        nickname,
+        playerTokenHash: effectiveTokenHash,
+        nickname: canonicalNickname,
         mode: session.mode,
         periodKey: session.period_key,
       })
@@ -286,8 +375,8 @@ export function createApp(options: CreateAppOptions = {}) {
     const recorded = db.recordVerifiedRun({
       runId: savedRunId,
       sessionId: runId,
-      playerTokenHash,
-      nickname,
+      playerTokenHash: effectiveTokenHash,
+      nickname: canonicalNickname,
       periodKey: session.period_key,
       metrics: verification.metrics,
       nowMs: currentMs,
@@ -301,7 +390,7 @@ export function createApp(options: CreateAppOptions = {}) {
     res.status(201).json({
       verified: true,
       runId: savedRunId,
-      nickname,
+      nickname: canonicalNickname,
       metrics: verification.metrics,
       ranking: {
         isNewPersonalBest: recorded.isNewPersonalBest,

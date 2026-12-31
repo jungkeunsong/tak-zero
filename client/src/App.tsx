@@ -19,8 +19,10 @@ import {
   ApiError,
   fetchLeaderboard,
   fetchToday,
+  loginPlayer,
   startRun,
   submitRun,
+  type AuthLoginResponse,
   type LeaderboardResponse,
   type SubmitRunResponse,
   type TodayResponse,
@@ -37,6 +39,12 @@ type StagePhase = 'ready' | 'running' | 'foul' | 'relay_between' | 'ceremony' | 
 type MobilePane = 'play' | 'ranking';
 
 const NICK_KEY = 'takzero_nickname';
+const PIN_KEY = 'takzero_pin';
+const VERIFIED_NICK_KEY = 'takzero_verified_nick';
+
+function sanitizePinDigits(value: string): string {
+  return value.replace(/\D/g, '').slice(0, 4);
+}
 
 export default function App() {
   const [today, setToday] = useState<TodayResponse | null>(null);
@@ -60,7 +68,7 @@ export default function App() {
   const [statusError, setStatusError] = useState<string | null>(null);
   const [startingApi, setStartingApi] = useState(false);
 
-  // Ceremony drawing & Submit state
+  // Ceremony drawing & Player PIN Auth state
   const [ceremonyDraw, setCeremonyDraw] = useState<{
     strokes: StrokePoint[][];
     shapes: CeremonyShape[];
@@ -72,6 +80,29 @@ export default function App() {
       return '';
     }
   });
+  const [pin, setPin] = useState(() => {
+    try {
+      return sanitizePinDigits(localStorage.getItem(PIN_KEY) ?? '');
+    } catch {
+      return '';
+    }
+  });
+  const [verifiedNick, setVerifiedNick] = useState<string | null>(() => {
+    try {
+      const savedNick = localStorage.getItem(VERIFIED_NICK_KEY);
+      const savedPin = sanitizePinDigits(localStorage.getItem(PIN_KEY) ?? '');
+      return savedNick && savedPin.length === 4 ? savedNick : null;
+    } catch {
+      return null;
+    }
+  });
+  const [profileModalOpen, setProfileModalOpen] = useState(false);
+  const [authNickInput, setAuthNickInput] = useState('');
+  const [authPinInput, setAuthPinInput] = useState('');
+  const [authLoading, setAuthLoading] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [authInfo, setAuthInfo] = useState<AuthLoginResponse | null>(null);
+
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitResult, setSubmitResult] = useState<SubmitRunResponse | null>(null);
@@ -275,13 +306,90 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [phase, handleStartStopwatch, handleStopStopwatch]);
 
+  const persistVerifiedAccount = (nextNick: string, nextPin: string) => {
+    setNickname(nextNick);
+    setPin(nextPin);
+    setVerifiedNick(nextNick);
+    try {
+      localStorage.setItem(NICK_KEY, nextNick);
+      localStorage.setItem(PIN_KEY, nextPin);
+      localStorage.setItem(VERIFIED_NICK_KEY, nextNick);
+    } catch {
+      // ignore storage restrictions
+    }
+  };
+
+  const openProfileModal = () => {
+    setAuthNickInput(verifiedNick ?? nickname);
+    setAuthPinInput('');
+    setAuthError(null);
+    setProfileModalOpen(true);
+  };
+
+  const handleProfileLogin = async (e: FormEvent) => {
+    e.preventDefault();
+    if (authLoading) return;
+    const cleanNick = authNickInput.trim();
+    const cleanPin = sanitizePinDigits(authPinInput);
+    if (cleanNick.length < 2) {
+      setAuthError('닉네임은 2~16자로 입력해주세요.');
+      return;
+    }
+    if (containsProfanity(cleanNick)) {
+      setAuthError('사용할 수 없는 단어가 포함된 닉네임입니다.');
+      return;
+    }
+    if (cleanPin.length !== 4) {
+      setAuthError('본인 확인용 4자리 숫자 PIN (예: 1234)을 입력해주세요.');
+      return;
+    }
+
+    setAuthLoading(true);
+    setAuthError(null);
+    try {
+      const res = await loginPlayer({ nickname: cleanNick, pin: cleanPin });
+      persistVerifiedAccount(res.nickname, cleanPin);
+      setAuthInfo(res);
+      setAuthPinInput('');
+      setSubmitError(null);
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setAuthError(err.message);
+      } else {
+        setAuthError('인증 처리 중 오류가 발생했습니다.');
+      }
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleLogoutProfile = () => {
+    setVerifiedNick(null);
+    setPin('');
+    setAuthInfo(null);
+    setAuthError(null);
+    setAuthNickInput('');
+    setAuthPinInput('');
+    try {
+      localStorage.removeItem(PIN_KEY);
+      localStorage.removeItem(VERIFIED_NICK_KEY);
+    } catch {
+      // ignore
+    }
+  };
+
   const handleSubmitRanking = async (e: FormEvent) => {
     e.preventDefault();
     if (!runId || !ceremonyDraw || playTab === 'practice' || submitting) return;
-    const cleanNick = nickname.trim();
-    if (cleanNick.length < 2) return;
-    if (containsProfanity(cleanNick)) {
+    const activeNick = (verifiedNick ?? nickname).trim();
+    const activePin = sanitizePinDigits(pin);
+    if (activeNick.length < 2) return;
+    if (containsProfanity(activeNick)) {
       setSubmitError('사용할 수 없는 단어가 포함된 닉네임입니다. 다른 닉네임을 입력해주세요.');
+      return;
+    }
+    if (activePin.length !== 4) {
+      setSubmitError('본인 확인용 4자리 숫자 PIN (예: 1234)을 입력해주세요.');
       return;
     }
 
@@ -290,24 +398,23 @@ export default function App() {
     try {
       const res = await submitRun({
         runId,
-        nickname: cleanNick,
+        nickname: activeNick,
+        pin: activePin,
         playerToken: getOrCreatePlayerToken(),
         stages: completedStages,
         ceremonyStrokes: ceremonyDraw.strokes,
       });
       setSubmitResult(res);
-      setNickname(res.nickname);
-      try {
-        localStorage.setItem(NICK_KEY, res.nickname);
-      } catch {
-        // ignore
-      }
+      persistVerifiedAccount(res.nickname, activePin);
       setLbMode(playTab);
       setLbScope('current');
       await loadLeaderboard(playTab, 'current');
     } catch (err) {
       if (err instanceof ApiError) {
         setSubmitError(err.message);
+        if (err.code === 'INVALID_PIN' || err.code === 'PIN_REQUIRED') {
+          setVerifiedNick(null);
+        }
       } else {
         setSubmitError('랭킹 등록 중 오류가 발생했습니다.');
       }
@@ -438,15 +545,25 @@ export default function App() {
           </button>
         </nav>
 
-        <button
-          id="mute-btn"
-          type="button"
-          className="btn-sound"
-          onClick={toggleMute}
-          aria-pressed={muted}
-        >
-          {muted ? '🔇 음소거' : '🔊 효과음'}
-        </button>
+        <div className="top-actions">
+          <button
+            id="profile-auth-btn"
+            type="button"
+            className={`btn-profile ${verifiedNick ? 'is-verified' : ''}`}
+            onClick={openProfileModal}
+          >
+            {verifiedNick ? `✓ ${verifiedNick}` : '👤 로그인'}
+          </button>
+          <button
+            id="mute-btn"
+            type="button"
+            className="btn-sound"
+            onClick={toggleMute}
+            aria-pressed={muted}
+          >
+            {muted ? '🔇 음소거' : '🔊 효과음'}
+          </button>
+        </div>
       </header>
 
       {/* Mobile 1-screen view toggle (hidden on desktop) */}
@@ -641,6 +758,27 @@ export default function App() {
                       )}
                     </strong>
                   </div>
+                ) : verifiedNick && pin.length === 4 ? (
+                  <form className="verified-quick-submit" onSubmit={handleSubmitRanking}>
+                    <div className="verified-quick-who">
+                      <span>✓ {verifiedNick} (본인 인증됨)</span>
+                      <button
+                        type="button"
+                        className="btn-text-link"
+                        onClick={openProfileModal}
+                      >
+                        계정 변경
+                      </button>
+                    </div>
+                    <button
+                      id="submit-ranking-btn"
+                      type="submit"
+                      className="btn-comic btn-mint"
+                      disabled={submitting}
+                    >
+                      {submitting ? '검증 중...' : '랭킹 바로 등록'}
+                    </button>
+                  </form>
                 ) : (
                   <form className="nick-submit-form" onSubmit={handleSubmitRanking}>
                     <input
@@ -649,16 +787,29 @@ export default function App() {
                       className="comic-input"
                       value={nickname}
                       onChange={(e) => setNickname(e.target.value)}
-                      placeholder="닉네임 입력 (2~16자)"
+                      placeholder="닉네임 (2~16자)"
                       minLength={2}
                       maxLength={16}
                       required
+                    />
+                    <input
+                      id="pin-input"
+                      type="password"
+                      inputMode="numeric"
+                      pattern="\d{4}"
+                      className="comic-input pin-input"
+                      value={pin}
+                      onChange={(e) => setPin(sanitizePinDigits(e.target.value))}
+                      placeholder="PIN 4자리"
+                      maxLength={4}
+                      required
+                      aria-label="본인 확인용 4자리 숫자 PIN"
                     />
                     <button
                       id="submit-ranking-btn"
                       type="submit"
                       className="btn-comic btn-mint"
-                      disabled={submitting || nickname.trim().length < 2}
+                      disabled={submitting || nickname.trim().length < 2 || pin.length !== 4}
                     >
                       {submitting ? '검증 중...' : '랭킹 등록'}
                     </button>
@@ -771,7 +922,7 @@ export default function App() {
           data={lbData}
           loading={lbLoading}
           error={lbError}
-          currentNickname={nickname}
+          currentNickname={verifiedNick ?? nickname}
           onModeChange={(m) => setLbMode(m)}
           onScopeChange={(s) => setLbScope(s)}
           onRefresh={() => void loadLeaderboard(lbMode, lbScope)}
@@ -818,6 +969,124 @@ export default function App() {
           </div>
         </div>
       </details>
+
+      {profileModalOpen && (
+        <div
+          id="profile-modal"
+          className="profile-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="profile-modal-title"
+          onClick={() => setProfileModalOpen(false)}
+        >
+          <div className="profile-modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="profile-modal-head">
+              <h2 id="profile-modal-title" className="profile-modal-title">
+                {verifiedNick ? '내 플레이어 프로필' : '닉네임 · 4자리 PIN 본인 인증'}
+              </h2>
+              <button
+                type="button"
+                className="btn-icon"
+                aria-label="닫기"
+                onClick={() => setProfileModalOpen(false)}
+              >
+                ✕
+              </button>
+            </div>
+
+            {verifiedNick ? (
+              <>
+                <div className="profile-verified-box">
+                  <span className="profile-verified-name">✓ {verifiedNick} 본인 인증 완료</span>
+                  <span className="profile-verified-stats">
+                    {authInfo
+                      ? authInfo.status === 'verified'
+                        ? `다시 오셨네요! ${
+                            authInfo.dailyBestMs !== null
+                              ? `오늘 최고 ${formatStopwatchMs(authInfo.dailyBestMs)}`
+                              : '오늘 첫 기록에 도전해보세요!'
+                          }${
+                            authInfo.weeklyBestScore !== null
+                              ? ` · 주간 ${authInfo.weeklyBestScore.toLocaleString()} PTS`
+                              : ''
+                          }`
+                        : '새 닉네임과 4자리 PIN이 안전하게 등록되었습니다!'
+                      : '다른 폰이나 PC에서도 같은 닉네임 + 4자리 PIN으로 내 기록을 이어서 갱신할 수 있어요.'}
+                  </span>
+                </div>
+                <div className="profile-modal-actions">
+                  <button
+                    id="profile-logout-btn"
+                    type="button"
+                    className="btn-comic btn-cream"
+                    onClick={handleLogoutProfile}
+                  >
+                    다른 계정으로 전환
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-comic btn-coral"
+                    onClick={() => setProfileModalOpen(false)}
+                  >
+                    계속 플레이
+                  </button>
+                </div>
+              </>
+            ) : (
+              <form className="profile-form-stack" onSubmit={handleProfileLogin}>
+                <p className="profile-modal-desc">
+                  회원가입 없이 <strong>닉네임 + 4자리 숫자 PIN</strong>만 정하면, 다른 스마트폰·PC·브라우저에서도
+                  내 계정으로 본인 인증하고 기존 기록을 그대로 갱신할 수 있어요!
+                </p>
+                <div className="profile-form-row">
+                  <input
+                    id="auth-nickname-input"
+                    type="text"
+                    className="comic-input"
+                    value={authNickInput}
+                    onChange={(e) => setAuthNickInput(e.target.value)}
+                    placeholder="닉네임 (2~16자)"
+                    minLength={2}
+                    maxLength={16}
+                    required
+                    autoFocus
+                  />
+                  <input
+                    id="auth-pin-input"
+                    type="password"
+                    inputMode="numeric"
+                    pattern="\d{4}"
+                    className="comic-input pin-input"
+                    value={authPinInput}
+                    onChange={(e) => setAuthPinInput(sanitizePinDigits(e.target.value))}
+                    placeholder="PIN 4자리"
+                    maxLength={4}
+                    required
+                  />
+                </div>
+                {authError && <p className="submit-error-text">{authError}</p>}
+                <div className="profile-modal-actions">
+                  <button
+                    type="button"
+                    className="btn-comic btn-cream"
+                    onClick={() => setProfileModalOpen(false)}
+                  >
+                    닫기
+                  </button>
+                  <button
+                    id="auth-submit-btn"
+                    type="submit"
+                    className="btn-comic btn-mint"
+                    disabled={authLoading || authNickInput.trim().length < 2 || authPinInput.length !== 4}
+                  >
+                    {authLoading ? '확인 중...' : '본인 인증 / 등록'}
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

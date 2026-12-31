@@ -75,6 +75,21 @@ export type WorkerRecordRunOutcome =
       message: string;
     };
 
+export type WorkerPlayerAuthOutcome =
+  | {
+      ok: true;
+      status: 'registered' | 'verified';
+      nickname: string;
+      accountHash: string;
+      dailyBestMs: number | null;
+      weeklyBestScore: number | null;
+    }
+  | {
+      ok: false;
+      code: 'INVALID_PIN';
+      message: string;
+    };
+
 export async function sha256Hex(input: string): Promise<string> {
   const bytes = new TextEncoder().encode(input);
   const digest = await crypto.subtle.digest('SHA-256', bytes);
@@ -83,7 +98,19 @@ export async function sha256Hex(input: string): Promise<string> {
     .join('');
 }
 
+export async function hashPin(nicknameLower: string, pin: string): Promise<string> {
+  return sha256Hex(`tak-zero-pin-v1:${nicknameLower}:${pin}`);
+}
+
 const SCHEMA_STATEMENTS = [
+  `CREATE TABLE IF NOT EXISTS players (
+    nickname_lower TEXT PRIMARY KEY,
+    nickname TEXT NOT NULL,
+    pin_hash TEXT NOT NULL,
+    player_token_hash TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
   `CREATE TABLE IF NOT EXISTS run_sessions (
     id TEXT PRIMARY KEY,
     mode TEXT NOT NULL CHECK (mode IN ('daily_time_attack', 'weekly_relay')),
@@ -311,6 +338,101 @@ export class D1TakDatabase {
       .first<{ player_token_hash: string }>();
 
     return Boolean(row && row.player_token_hash !== params.playerTokenHash);
+  }
+
+  public async hasRegisteredPlayer(nickname: string): Promise<boolean> {
+    const row = await this.db
+      .prepare(`SELECT 1 AS ok FROM players WHERE nickname_lower = ?`)
+      .bind(nickname.toLowerCase())
+      .first<{ ok: number }>();
+    return Boolean(row);
+  }
+
+  public async authenticateOrRegisterPlayer(params: {
+    nickname: string;
+    pin: string;
+    nowMs: number;
+  }): Promise<WorkerPlayerAuthOutcome> {
+    const lower = params.nickname.toLowerCase();
+    const pinHash = await hashPin(lower, params.pin);
+    const nowIso = new Date(params.nowMs).toISOString();
+    const dailyKey = getDailyPeriodInfo(params.nowMs).periodKey;
+    const weeklyKey = getWeeklyPeriodInfo(params.nowMs).periodKey;
+
+    const existing = await this.db
+      .prepare(`SELECT nickname, pin_hash, player_token_hash FROM players WHERE nickname_lower = ?`)
+      .bind(lower)
+      .first<{ nickname: string; pin_hash: string; player_token_hash: string }>();
+
+    let status: 'registered' | 'verified';
+    let canonicalNickname: string;
+    let accountHash: string;
+
+    if (existing) {
+      if (existing.pin_hash !== pinHash) {
+        return {
+          ok: false,
+          code: 'INVALID_PIN',
+          message: '이미 등록된 닉네임입니다. 본인이라면 4자리 PIN 번호를 정확히 입력해주세요.',
+        };
+      }
+      status = 'verified';
+      canonicalNickname = existing.nickname;
+      accountHash = existing.player_token_hash;
+      await this.db
+        .prepare(`UPDATE players SET updated_at = ? WHERE nickname_lower = ?`)
+        .bind(nowIso, lower)
+        .run();
+    } else {
+      const legacy = await this.db
+        .prepare(`SELECT player_token_hash FROM leaderboard_entries WHERE nickname_lower = ? LIMIT 1`)
+        .bind(lower)
+        .first<{ player_token_hash: string }>();
+
+      accountHash = legacy?.player_token_hash ?? (await sha256Hex(`account:${crypto.randomUUID()}`));
+      canonicalNickname = params.nickname;
+      status = 'registered';
+
+      await this.db
+        .prepare(
+          `INSERT INTO players (nickname_lower, nickname, pin_hash, player_token_hash, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(lower, canonicalNickname, pinHash, accountHash, nowIso, nowIso)
+        .run();
+
+      if (legacy) {
+        await this.db
+          .prepare(`UPDATE leaderboard_entries SET player_token_hash = ? WHERE nickname_lower = ?`)
+          .bind(accountHash, lower)
+          .run();
+      }
+    }
+
+    const dailyRow = await this.db
+      .prepare(
+        `SELECT clear_time_ms FROM leaderboard_entries
+         WHERE player_token_hash = ? AND mode = 'daily_time_attack' AND period_key = ?`,
+      )
+      .bind(accountHash, dailyKey)
+      .first<{ clear_time_ms: number }>();
+
+    const weeklyRow = await this.db
+      .prepare(
+        `SELECT score FROM leaderboard_entries
+         WHERE player_token_hash = ? AND mode = 'weekly_relay' AND period_key = ?`,
+      )
+      .bind(accountHash, weeklyKey)
+      .first<{ score: number }>();
+
+    return {
+      ok: true,
+      status,
+      nickname: canonicalNickname,
+      accountHash,
+      dailyBestMs: dailyRow?.clear_time_ms ?? null,
+      weeklyBestScore: weeklyRow?.score ?? null,
+    };
   }
 
   public async recordVerifiedRun(params: {

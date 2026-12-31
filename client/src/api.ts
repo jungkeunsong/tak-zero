@@ -125,9 +125,30 @@ export async function startRun(mode: GameMode): Promise<StartRunResponse> {
   return parseJson<StartRunResponse>(res);
 }
 
+export interface AuthLoginResponse {
+  ok: boolean;
+  status: 'registered' | 'verified';
+  nickname: string;
+  dailyBestMs: number | null;
+  weeklyBestScore: number | null;
+}
+
+export async function loginPlayer(payload: {
+  nickname: string;
+  pin: string;
+}): Promise<AuthLoginResponse> {
+  const res = await fetch('/api/auth/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return parseJson<AuthLoginResponse>(res);
+}
+
 export async function submitRun(payload: {
   runId: string;
   nickname: string;
+  pin?: string;
   playerToken: string;
   stages: StageRunPayload[];
   ceremonyStrokes: StrokePoint[][];

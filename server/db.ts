@@ -55,8 +55,27 @@ export type RecordRunOutcome =
       message: string;
     };
 
+export type PlayerAuthOutcome =
+  | {
+      ok: true;
+      status: 'registered' | 'verified';
+      nickname: string;
+      accountHash: string;
+      dailyBestMs: number | null;
+      weeklyBestScore: number | null;
+    }
+  | {
+      ok: false;
+      code: 'INVALID_PIN';
+      message: string;
+    };
+
 export function hashPlayerToken(token: string): string {
   return crypto.createHash('sha256').update(token).digest('hex');
+}
+
+export function hashPin(nicknameLower: string, pin: string): string {
+  return crypto.createHash('sha256').update(`tak-zero-pin-v1:${nicknameLower}:${pin}`).digest('hex');
 }
 
 export class TakDatabase {
@@ -78,6 +97,15 @@ export class TakDatabase {
 
   private initSchema(): void {
     this.db.exec(`
+      CREATE TABLE IF NOT EXISTS players (
+        nickname_lower TEXT PRIMARY KEY,
+        nickname TEXT NOT NULL,
+        pin_hash TEXT NOT NULL,
+        player_token_hash TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
       CREATE TABLE IF NOT EXISTS run_sessions (
         id TEXT PRIMARY KEY,
         mode TEXT NOT NULL CHECK (mode IN ('daily_time_attack', 'weekly_relay')),
@@ -263,6 +291,93 @@ export class TakDatabase {
       .get(lower, params.mode, params.periodKey) as { player_token_hash: string } | undefined;
 
     return Boolean(row && row.player_token_hash !== params.playerTokenHash);
+  }
+
+  public hasRegisteredPlayer(nickname: string): boolean {
+    const row = this.db
+      .prepare(`SELECT 1 AS ok FROM players WHERE nickname_lower = ?`)
+      .get(nickname.toLowerCase()) as { ok: number } | undefined;
+    return Boolean(row);
+  }
+
+  public authenticateOrRegisterPlayer(params: {
+    nickname: string;
+    pin: string;
+    nowMs: number;
+  }): PlayerAuthOutcome {
+    const lower = params.nickname.toLowerCase();
+    const pinHash = hashPin(lower, params.pin);
+    const nowIso = new Date(params.nowMs).toISOString();
+    const dailyKey = getDailyPeriodInfo(params.nowMs).periodKey;
+    const weeklyKey = getWeeklyPeriodInfo(params.nowMs).periodKey;
+
+    const existing = this.db
+      .prepare(`SELECT nickname, pin_hash, player_token_hash FROM players WHERE nickname_lower = ?`)
+      .get(lower) as { nickname: string; pin_hash: string; player_token_hash: string } | undefined;
+
+    let status: 'registered' | 'verified';
+    let canonicalNickname: string;
+    let accountHash: string;
+
+    if (existing) {
+      if (existing.pin_hash !== pinHash) {
+        return {
+          ok: false,
+          code: 'INVALID_PIN',
+          message: '이미 등록된 닉네임입니다. 본인이라면 4자리 PIN 번호를 정확히 입력해주세요.',
+        };
+      }
+      status = 'verified';
+      canonicalNickname = existing.nickname;
+      accountHash = existing.player_token_hash;
+      this.db
+        .prepare(`UPDATE players SET updated_at = ? WHERE nickname_lower = ?`)
+        .run(nowIso, lower);
+    } else {
+      const legacy = this.db
+        .prepare(`SELECT player_token_hash FROM leaderboard_entries WHERE nickname_lower = ? LIMIT 1`)
+        .get(lower) as { player_token_hash: string } | undefined;
+
+      accountHash = legacy?.player_token_hash ?? hashPlayerToken(`account:${crypto.randomUUID()}`);
+      canonicalNickname = params.nickname;
+      status = 'registered';
+
+      this.db
+        .prepare(
+          `INSERT INTO players (nickname_lower, nickname, pin_hash, player_token_hash, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+        )
+        .run(lower, canonicalNickname, pinHash, accountHash, nowIso, nowIso);
+
+      if (legacy) {
+        this.db
+          .prepare(`UPDATE leaderboard_entries SET player_token_hash = ? WHERE nickname_lower = ?`)
+          .run(accountHash, lower);
+      }
+    }
+
+    const dailyRow = this.db
+      .prepare(
+        `SELECT clear_time_ms FROM leaderboard_entries
+         WHERE player_token_hash = ? AND mode = 'daily_time_attack' AND period_key = ?`,
+      )
+      .get(accountHash, dailyKey) as { clear_time_ms: number } | undefined;
+
+    const weeklyRow = this.db
+      .prepare(
+        `SELECT score FROM leaderboard_entries
+         WHERE player_token_hash = ? AND mode = 'weekly_relay' AND period_key = ?`,
+      )
+      .get(accountHash, weeklyKey) as { score: number } | undefined;
+
+    return {
+      ok: true,
+      status,
+      nickname: canonicalNickname,
+      accountHash,
+      dailyBestMs: dailyRow?.clear_time_ms ?? null,
+      weeklyBestScore: weeklyRow?.score ?? null,
+    };
   }
 
   public recordVerifiedRun(params: {

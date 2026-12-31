@@ -2,6 +2,15 @@
 -- Automatically applied by worker/db.ts on first request, or manually via:
 -- npx wrangler d1 execute tak-zero-db --remote --file=./worker/schema.sql
 
+CREATE TABLE IF NOT EXISTS players (
+  nickname_lower TEXT PRIMARY KEY,
+  nickname TEXT NOT NULL,
+  pin_hash TEXT NOT NULL,
+  player_token_hash TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS run_sessions (
   id TEXT PRIMARY KEY,
   mode TEXT NOT NULL CHECK (mode IN ('daily_time_attack', 'weekly_relay')),

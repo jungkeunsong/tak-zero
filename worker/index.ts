@@ -44,6 +44,13 @@ function sanitizePlayerToken(raw: unknown): string | null {
   return trimmed;
 }
 
+function sanitizePin(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!/^\d{4}$/.test(trimmed)) return null;
+  return trimmed;
+}
+
 function buildCorsHeaders(request: Request, env: WorkerEnv): Record<string, string> {
   const origin = request.headers.get('Origin');
   const configured = env.CORS_ORIGINS
@@ -226,6 +233,72 @@ export async function handleWorkerRequest(
   const db = new D1TakDatabase(env.DB);
   await db.ensureReady({ seedDemo, nowMs: currentMs });
 
+  if (pathname === '/api/auth/login' && request.method === 'POST') {
+    let body: Record<string, unknown> = {};
+    try {
+      body = (await request.json()) as Record<string, unknown>;
+    } catch {
+      return jsonResponse({ error: 'INVALID_JSON', message: '잘못된 요청 형식입니다.' }, 400, corsHeaders);
+    }
+
+    const nickname = sanitizeNickname(body?.nickname);
+    if (!nickname) {
+      return jsonResponse(
+        {
+          error: 'INVALID_NICKNAME',
+          message: '닉네임은 2~16자의 한글, 영문, 숫자, 공백, _, -만 가능합니다.',
+        },
+        400,
+        corsHeaders,
+      );
+    }
+
+    if (containsProfanity(nickname)) {
+      return jsonResponse(
+        {
+          error: 'INAPPROPRIATE_NICKNAME',
+          message: '사용할 수 없는 단어가 포함된 닉네임입니다. 다른 닉네임을 입력해주세요.',
+        },
+        400,
+        corsHeaders,
+      );
+    }
+
+    const pin = sanitizePin(body?.pin);
+    if (!pin) {
+      return jsonResponse(
+        {
+          error: 'INVALID_PIN_FORMAT',
+          message: '본인 확인용 4자리 숫자 PIN (예: 1234)을 입력해주세요.',
+        },
+        400,
+        corsHeaders,
+      );
+    }
+
+    const auth = await db.authenticateOrRegisterPlayer({
+      nickname,
+      pin,
+      nowMs: currentMs,
+    });
+
+    if (!auth.ok) {
+      return jsonResponse({ error: auth.code, message: auth.message }, 401, corsHeaders);
+    }
+
+    return jsonResponse(
+      {
+        ok: true,
+        status: auth.status,
+        nickname: auth.nickname,
+        dailyBestMs: auth.dailyBestMs,
+        weeklyBestScore: auth.weeklyBestScore,
+      },
+      200,
+      corsHeaders,
+    );
+  }
+
   if (pathname === '/api/runs/start' && request.method === 'POST') {
     let body: Record<string, unknown> = {};
     try {
@@ -282,7 +355,8 @@ export async function handleWorkerRequest(
       return jsonResponse({ error: 'INVALID_JSON', message: '잘못된 요청 형식입니다.' }, 400, corsHeaders);
     }
 
-    const { runId, nickname: rawNickname, playerToken: rawToken, stages, ceremonyStrokes, ceremonyStroke } = body;
+    const { runId, nickname: rawNickname, pin: rawPin, playerToken: rawToken, stages, ceremonyStrokes, ceremonyStroke } =
+      body;
     if (typeof runId !== 'string' || !runId) {
       return jsonResponse({ error: 'MISSING_RUN_ID', message: '세션 ID가 필요합니다.' }, 400, corsHeaders);
     }
@@ -339,12 +413,46 @@ export async function handleWorkerRequest(
       return jsonResponse({ error: 'RUN_EXPIRED', message: '세션 유효 시간이 만료되었습니다.' }, 410, corsHeaders);
     }
 
-    const playerTokenHash = await sha256Hex(playerToken);
+    let effectiveTokenHash = await sha256Hex(playerToken);
+    let canonicalNickname = nickname;
+
+    if (rawPin !== undefined && rawPin !== null && String(rawPin).trim() !== '') {
+      const pin = sanitizePin(rawPin);
+      if (!pin) {
+        return jsonResponse(
+          {
+            error: 'INVALID_PIN_FORMAT',
+            message: '본인 확인용 4자리 숫자 PIN (예: 1234)을 입력해주세요.',
+          },
+          400,
+          corsHeaders,
+        );
+      }
+      const auth = await db.authenticateOrRegisterPlayer({
+        nickname,
+        pin,
+        nowMs: currentMs,
+      });
+      if (!auth.ok) {
+        return jsonResponse({ error: auth.code, message: auth.message }, 401, corsHeaders);
+      }
+      effectiveTokenHash = auth.accountHash;
+      canonicalNickname = auth.nickname;
+    } else if (await db.hasRegisteredPlayer(nickname)) {
+      return jsonResponse(
+        {
+          error: 'PIN_REQUIRED',
+          message: '4자리 PIN으로 보호된 닉네임입니다. PIN 번호를 입력해주세요.',
+        },
+        401,
+        corsHeaders,
+      );
+    }
 
     if (
       await db.isNicknameOwnedByAnother({
-        playerTokenHash,
-        nickname,
+        playerTokenHash: effectiveTokenHash,
+        nickname: canonicalNickname,
         mode: session.mode,
         periodKey: session.period_key,
       })
@@ -392,8 +500,8 @@ export async function handleWorkerRequest(
     const recorded = await db.recordVerifiedRun({
       runId: savedRunId,
       sessionId: runId,
-      playerTokenHash,
-      nickname,
+      playerTokenHash: effectiveTokenHash,
+      nickname: canonicalNickname,
       periodKey: session.period_key,
       metrics: verification.metrics,
       nowMs: currentMs,
@@ -407,7 +515,7 @@ export async function handleWorkerRequest(
       {
         verified: true,
         runId: savedRunId,
-        nickname,
+        nickname: canonicalNickname,
         metrics: verification.metrics,
         ranking: {
           isNewPersonalBest: recorded.isNewPersonalBest,
