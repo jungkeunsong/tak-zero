@@ -16,12 +16,12 @@
 - **KST 자동 리셋 랭킹**:
   - **일간 · 오늘의 종목**: 매일 `00:00 KST` 22개 종목 자동 로테이션 & `0.001초` 타임어택
   - **주간 · 5종 릴레이**: 매주 월요일 `00:00 KST` 5개 팩에서 1종목씩 균형 편성 & 합산 스코어 경쟁
-- **오픈베타 보안 & 바이럴 공유 기능**:
+- **오픈베타 보안 & 바이럴·SEO 기능**:
   - 기기 토큰(`playerToken`) 기반 닉네임 사칭 방지 + 한·영 욕설 필터
-  - 결과 화면 **900×900 폴라로이드 PNG 기록 카드 공유** (`Web Share API` + 다운로드 폴백)
-  - 친구 도전장 딥링크 (`/?challenge=<종목ID>`) 및 Open Graph 썸네일(`/og-image.jpg`)
+  - 결과 화면 **900×900 폴라로이드 PNG 기록 카드 공유** (실제 사이트 주소 자동 인쇄) + **원클릭 `🔗 도전장 복사`**
+  - 친구 도전장 딥링크 (`/?challenge=<종목ID>`), Open Graph 썸네일(`/og-image.jpg`), 동적 `/sitemap.xml` & `/robots.txt`, JSON-LD `VideoGame` 스키마
   - 모바일 1화면 전환(`🎮 플레이` / `🏆 실시간 랭킹`)
-- **서버 검증 & SQLite 저장**: 1회용 세션, 실격(`FOUL`) 차단, 동작 완료 횟수·반응속도 한계 검사, 서버 측 한붓 궤적 직접 검증
+- **서버 검증 & SQLite/D1 저장**: 1회용 세션, 실격(`FOUL`) 차단, 동작 완료 횟수·반응속도 한계 검사, 서버 측 한붓 궤적 직접 검증
 
 ## 로컬 실행
 
@@ -38,15 +38,24 @@ npm run build
 npm start
 ```
 
-테스트 실행:
+테스트 실행 (Node 서버 + Cloudflare Worker D1 통합 테스트):
 
 ```bash
 npm test
 ```
 
-## 외부 테스트 링크 배포 (Render / Railway / Fly.io)
+## 무료 배포 추천: Cloudflare Workers + D1 (0원 · 슬립 없음 · 영구 DB)
 
-루트에 포함된 `Dockerfile`과 `.env.example`을 참고해 배포할 수 있습니다.
+루트에 포함된 `wrangler.jsonc`와 `worker/` 코드로 **카드 등록 없이 무료 배포**할 수 있습니다.
+1. [dash.cloudflare.com](https://dash.cloudflare.com) 무료 가입
+2. **Compute (Workers) → Workers & Pages → Create → GitHub 연결** → `jungkeunsong/tak-zero` 선택
+3. Build command: `npm run build` / Deploy command: `npx wrangler deploy` → **Save and Deploy**
+4. `wrangler.jsonc`의 자동 프로비저닝(`tak-zero-db`)으로 D1 SQLite DB가 자동 생성·연결되며, 첫 요청 시 테이블이 자동 초기화됩니다.
+   - 만약 D1 바인딩(`DB`)이 누락된 경우, Worker의 **Settings → Bindings**에서 D1 데이터베이스를 변수명 `DB`로 연결하면 즉시 동작합니다.
+
+## 대안 배포 (Render / Railway / Fly.io · Docker)
+
+루트에 포함된 `Dockerfile`과 `.env.example`을 그대로 사용해 배포할 수 있습니다.
 - `PORT`: 기본 `3001` (호스팅 환경변수 `PORT` 자동 인식)
 - `SEED_DEMO`: 프로덕션 오픈 시 `false`로 설정하면 데모 봇 랭킹 시딩을 끕니다.
 - `CORS_ORIGINS`: 허용할 프론트엔드 도메인 화이트리스트 (쉼표 구분)

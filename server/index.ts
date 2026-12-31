@@ -344,6 +344,23 @@ export function createApp(options: CreateAppOptions = {}) {
 
   const distDir = path.resolve(__dirname, '../client/dist');
   if (fs.existsSync(distDir)) {
+    app.get('/robots.txt', (req, res) => {
+      const origin = `${req.protocol}://${req.get('host')}`;
+      res.type('text/plain').send(`User-agent: *\nAllow: /\n\nSitemap: ${origin}/sitemap.xml\n`);
+    });
+    app.get('/sitemap.xml', (req, res) => {
+      const origin = `${req.protocol}://${req.get('host')}`;
+      const urls = [
+        `  <url>\n    <loc>${origin}/</loc>\n    <changefreq>daily</changefreq>\n    <priority>1.0</priority>\n  </url>`,
+        ...Object.keys(CHALLENGES).map(
+          (id) =>
+            `  <url>\n    <loc>${origin}/?challenge=${id}</loc>\n    <changefreq>weekly</changefreq>\n    <priority>0.7</priority>\n  </url>`,
+        ),
+      ].join('\n');
+      res
+        .type('application/xml')
+        .send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`);
+    });
     app.get('/favicon.ico', (_req, res) => {
       const svgFavicon = path.join(distDir, 'favicon.svg');
       if (fs.existsSync(svgFavicon)) {

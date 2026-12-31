@@ -7,6 +7,7 @@ export interface ShareCardParams {
   stroke: StrokePoint[];
   nickname?: string;
   rankLabel?: string;
+  siteUrlLabel?: string;
 }
 
 function drawRoundedRect(
@@ -197,20 +198,28 @@ export async function generateShareCardBlob(params: ShareCardParams): Promise<Bl
     ctx.fillText(`STYLE BONUS +${params.ceremony.bonusScore} PTS`, 330, 654);
   }
 
-  // Footer
+  // Footer with player name & live game URL for organic screenshot discovery
+  const displayUrl =
+    params.siteUrlLabel ||
+    (typeof window !== 'undefined' && window.location.host ? window.location.host : 'TAK! 0.XX');
+
   ctx.fillStyle = '#231c18';
   ctx.font = '800 24px "Noto Sans KR", sans-serif';
   ctx.textAlign = 'left';
   ctx.fillText(
     params.nickname ? `PLAYER · ${params.nickname}` : '나보다 빠르면 인정 · 지금 도전해봐!',
     86,
-    760,
+    746,
   );
+
+  ctx.fillStyle = '#6b5c4f';
+  ctx.font = '700 20px "JetBrains Mono", "Noto Sans KR", monospace';
+  ctx.fillText(`설치 없이 바로 도전 ▶ ${displayUrl}`, 86, 782, 540);
 
   ctx.textAlign = 'right';
   ctx.fillStyle = '#ff5c39';
-  ctx.font = '900 24px "JetBrains Mono", sans-serif';
-  ctx.fillText('TAK! 0.XX', 804, 760);
+  ctx.font = '900 26px "JetBrains Mono", sans-serif';
+  ctx.fillText('TAK! 0.XX', 804, 766);
 
   return new Promise<Blob>((resolve, reject) => {
     canvas.toBlob((blob) => {
@@ -220,13 +229,45 @@ export async function generateShareCardBlob(params: ShareCardParams): Promise<Bl
   });
 }
 
+export function buildChallengeShareText(params: ShareCardParams, shareUrl: string): string {
+  const rankPart = params.rankLabel ? ` (${params.rankLabel})` : '';
+  return `⚡ 탁! 0.초 [${params.challengeTitle}] ${params.primaryMetric}${rankPart} 찍음!\n${params.ceremony.symbol} ${params.ceremony.title} — “${params.ceremony.quote}”\n나보다 빠르면 도전해봐 👉 ${shareUrl}`;
+}
+
+export async function copyChallengeText(params: ShareCardParams, shareUrl: string): Promise<boolean> {
+  const text = buildChallengeShareText(params, shareUrl);
+  try {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // Fallback to temporary textarea below
+  }
+
+  try {
+    const textarea = document.createElement('textarea');
+    textarea.value = text;
+    textarea.setAttribute('readonly', '');
+    textarea.style.position = 'fixed';
+    textarea.style.opacity = '0';
+    document.body.appendChild(textarea);
+    textarea.select();
+    const ok = document.execCommand('copy');
+    textarea.remove();
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
 export async function shareOrDownloadCard(
   params: ShareCardParams,
   shareUrl: string,
 ): Promise<'shared' | 'downloaded'> {
   const blob = await generateShareCardBlob(params);
   const file = new File([blob], 'tak-zero-record.png', { type: 'image/png' });
-  const text = `[탁! 0.초] ${params.challengeTitle} ${params.primaryMetric} 기록! (${params.ceremony.symbol} ${params.ceremony.title}) 나보다 빠르면 도전해봐!`;
+  const text = buildChallengeShareText(params, shareUrl);
 
   const nav = navigator as Navigator & { canShare?: (data: ShareData) => boolean };
   if (typeof nav.share === 'function' && (!nav.canShare || nav.canShare({ files: [file] }))) {
@@ -252,10 +293,6 @@ export async function shareOrDownloadCard(
   a.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 1500);
 
-  try {
-    await navigator.clipboard.writeText(`${text}\n${shareUrl}`);
-  } catch {
-    // ignore clipboard restrictions
-  }
+  await copyChallengeText(params, shareUrl);
   return 'downloaded';
 }

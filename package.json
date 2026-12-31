@@ -7,9 +7,9 @@
     "dev": "concurrently -n API,WEB -c cyan,green \"npm run dev:server\" \"npm run dev:client\"",
     "dev:server": "tsx watch server/index.ts",
     "dev:client": "npm --prefix client run dev",
-    "build": "npm --prefix client run build",
+    "build": "(test -d client/node_modules || npm --prefix client ci --no-audit --no-fund) && npm --prefix client run build",
     "start": "tsx server/index.ts",
-    "test": "tsx --test server/server.test.ts"
+    "test": "tsx --test server/server.test.ts worker/worker.test.ts"
   },
   "dependencies": {
     "cors": "^2.8.5",

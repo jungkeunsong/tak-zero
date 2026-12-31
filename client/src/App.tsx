@@ -29,7 +29,7 @@ import { CeremonySceneArt, CeremonyStage, StrokePreviewMini } from './components
 import { DeskActionStage } from './components/DeskActionStage';
 import { LeaderboardPanel, formatStopwatchMs } from './components/LeaderboardPanel';
 import { getOrCreatePlayerToken } from './utils/playerToken';
-import { shareOrDownloadCard } from './utils/shareCard';
+import { copyChallengeText, shareOrDownloadCard, type ShareCardParams } from './utils/shareCard';
 import { comicSound } from './utils/sound';
 
 type PlayTab = 'daily_time_attack' | 'weekly_relay' | 'practice';
@@ -342,32 +342,50 @@ export default function App() {
   const finalCeremony = ceremonyDraw ? evaluateCeremonyShapes(ceremonyDraw.shapes, avgStageMs) : null;
   const totalRelayScore = relaySpeedScore + (finalCeremony?.bonusScore ?? 0);
 
+  const buildSharePayload = (): { card: ShareCardParams; shareUrl: string } | null => {
+    if (!finalCeremony || !ceremonyDraw) return null;
+    const shareUrl =
+      playTab === 'practice'
+        ? `${window.location.origin}/?challenge=${activeChallengeId}`
+        : window.location.origin;
+
+    return {
+      shareUrl,
+      card: {
+        challengeTitle: playTab === 'weekly_relay' ? '주간 5종 릴레이' : activeChallenge.title,
+        primaryMetric:
+          playTab === 'weekly_relay'
+            ? `${totalRelayScore.toLocaleString()} PTS`
+            : formatStopwatchMs(totalRunMs),
+        ceremony: finalCeremony,
+        stroke: ceremonyDraw.strokes[0] ?? [],
+        nickname: submitResult?.nickname || nickname.trim() || undefined,
+        rankLabel: submitResult
+          ? `${playTab === 'daily_time_attack' ? '일간' : '주간'} #${submitResult.ranking.rank}위`
+          : undefined,
+        siteUrlLabel: window.location.host || 'TAK! 0.XX',
+      },
+    };
+  };
+
+  const handleCopyChallenge = async () => {
+    const payload = buildSharePayload();
+    if (!payload) return;
+    const ok = await copyChallengeText(payload.card, payload.shareUrl);
+    setShareStatus(
+      ok
+        ? '도전장 문구 + 링크 복사 완료! 카톡방·댓글에 바로 붙여넣어 보세요!'
+        : '복사에 실패했습니다. 브라우저 권한을 확인해주세요.',
+    );
+  };
+
   const handleShareCard = async () => {
-    if (!finalCeremony || !ceremonyDraw || sharing) return;
+    const payload = buildSharePayload();
+    if (!payload || sharing) return;
     setSharing(true);
     setShareStatus(null);
     try {
-      const shareUrl =
-        playTab === 'practice'
-          ? `${window.location.origin}/?challenge=${activeChallengeId}`
-          : window.location.origin;
-
-      const outcome = await shareOrDownloadCard(
-        {
-          challengeTitle: playTab === 'weekly_relay' ? '주간 5종 릴레이' : activeChallenge.title,
-          primaryMetric:
-            playTab === 'weekly_relay'
-              ? `${totalRelayScore.toLocaleString()} PTS`
-              : formatStopwatchMs(totalRunMs),
-          ceremony: finalCeremony,
-          stroke: ceremonyDraw.strokes[0] ?? [],
-          nickname: submitResult?.nickname || nickname.trim() || undefined,
-          rankLabel: submitResult
-            ? `${playTab === 'daily_time_attack' ? '일간' : '주간'} #${submitResult.ranking.rank}위`
-            : undefined,
-        },
-        shareUrl,
-      );
+      const outcome = await shareOrDownloadCard(payload.card, payload.shareUrl);
       setShareStatus(
         outcome === 'shared'
           ? '공유 완료!'
@@ -652,6 +670,14 @@ export default function App() {
 
                 <div className="result-actions">
                   <button
+                    id="copy-challenge-btn"
+                    type="button"
+                    className="btn-comic btn-cream"
+                    onClick={() => void handleCopyChallenge()}
+                  >
+                    🔗 도전장 복사
+                  </button>
+                  <button
                     id="share-card-btn"
                     type="button"
                     className="btn-comic btn-sunny"
@@ -751,6 +777,47 @@ export default function App() {
           onRefresh={() => void loadLeaderboard(lbMode, lbScope)}
         />
       </main>
+
+      <details className="seo-guide-card" id="seo-guide-footer">
+        <summary className="seo-guide-summary">
+          📖 탁! 0.초 (TAK! 0.XX) 무설치 0초컷 웹게임 안내 · 22종 종목 도감
+        </summary>
+        <div className="seo-guide-body">
+          <p>
+            <strong>탁! 0.초</strong>는 설치 없이 PC·모바일 브라우저에서 바로 즐기는 무료 반응속도 스톱워치
+            웹게임입니다. START를 누른 뒤 0.xx초 만에 볼펜 3연타, 멀티탭 끄기, 컵라면 뚜껑 뜯기, USB 뒤집어
+            꽂기, 모기 잡기 등 22가지 책상·편의점 미션을 해치우고 STOP을 눌러 기록을 겨루세요.
+          </p>
+          <p>
+            미션 완료 직후 <strong>한붓그리기(One-Stroke)</strong>로 동그라미(◯ 썬글라스), 왕관(^), 트로피(V),
+            번개(⚡), 마이크(━), 소용돌이(🌀 UFO)를 이어 그리면 여러 세레모니 아이템이 한 번에 합체 소환됩니다.
+            일간 랭킹은 매일 자정(00:00 KST), 주간 5종 릴레이 랭킹은 매주 월요일 자정에 자동 리셋됩니다.
+          </p>
+          <div className="seo-challenge-links" aria-label="22종 종목 바로가기">
+            {CHALLENGE_LIST.map((id) => {
+              const ch = CHALLENGES[id];
+              return (
+                <a
+                  key={id}
+                  href={`/?challenge=${id}`}
+                  className="seo-challenge-chip"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    setPlayTab('practice');
+                    setPracticePack(ch.pack);
+                    setPracticeChallenge(id);
+                    setMobilePane('play');
+                    resetToReady();
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                >
+                  {ch.title}
+                </a>
+              );
+            })}
+          </div>
+        </div>
+      </details>
     </div>
   );
 }
