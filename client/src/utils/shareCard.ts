@@ -264,7 +264,7 @@ export async function copyChallengeText(params: ShareCardParams, shareUrl: strin
 export async function shareOrDownloadCard(
   params: ShareCardParams,
   shareUrl: string,
-): Promise<'shared' | 'downloaded'> {
+): Promise<'shared' | 'cancelled' | 'downloaded'> {
   const blob = await generateShareCardBlob(params);
   const file = new File([blob], 'tak-zero-record.png', { type: 'image/png' });
   const text = buildChallengeShareText(params, shareUrl);
@@ -279,8 +279,11 @@ export async function shareOrDownloadCard(
         files: [file],
       });
       return 'shared';
-    } catch {
-      // Fallback to download if user dismissed or platform blocked file share
+    } catch (err) {
+      if (err && typeof err === 'object' && 'name' in err && (err as { name?: string }).name === 'AbortError') {
+        return 'cancelled';
+      }
+      // Fallback to download only when platform blocks file share
     }
   }
 

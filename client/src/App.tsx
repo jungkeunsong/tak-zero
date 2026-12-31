@@ -493,11 +493,15 @@ export default function App() {
     setShareStatus(null);
     try {
       const outcome = await shareOrDownloadCard(payload.card, payload.shareUrl);
-      setShareStatus(
-        outcome === 'shared'
-          ? '공유 완료!'
-          : '기록 카드 PNG 저장 & 도전 링크 복사 완료!',
-      );
+      if (outcome === 'cancelled') {
+        setShareStatus(null);
+      } else {
+        setShareStatus(
+          outcome === 'shared'
+            ? '공유 완료!'
+            : '기록 카드 PNG 저장 & 도전 링크 복사 완료!',
+        );
+      }
     } catch {
       setShareStatus('카드 생성 중 오류가 발생했습니다.');
     } finally {
