@@ -517,13 +517,37 @@ export default function App() {
   return (
     <div className="app-shell">
       <header className="top-bar">
-        <div className="brand">
-          <div className="brand-badge" aria-hidden="true">
-            0.00
+        <div className="top-bar-primary">
+          <div className="brand">
+            <div className="brand-badge" aria-hidden="true">
+              0.00
+            </div>
+            <div>
+              <h1 className="brand-title">탁! 0.초</h1>
+              <p className="brand-sub">방구석 0초컷 스톱워치 챌린지 · 한붓그리기 세레모니!</p>
+            </div>
           </div>
-          <div>
-            <h1 className="brand-title">탁! 0.초</h1>
-            <p className="brand-sub">방구석 0초컷 스톱워치 챌린지 · 한붓그리기 세레모니!</p>
+
+          <div className="top-actions">
+            <button
+              id="profile-auth-btn"
+              type="button"
+              className={`btn-profile ${verifiedNick ? 'is-verified' : ''}`}
+              onClick={openProfileModal}
+            >
+              {verifiedNick ? `✓ ${verifiedNick}` : '👤 로그인'}
+            </button>
+            <button
+              id="mute-btn"
+              type="button"
+              className="btn-sound"
+              onClick={toggleMute}
+              aria-pressed={muted}
+              aria-label={muted ? '효과음 켜기' : '음소거'}
+            >
+              {muted ? '🔇' : '🔊'}
+              <span className="sound-label">{muted ? ' 음소거' : ' 효과음'}</span>
+            </button>
           </div>
         </div>
 
@@ -553,26 +577,6 @@ export default function App() {
             22종 연습
           </button>
         </nav>
-
-        <div className="top-actions">
-          <button
-            id="profile-auth-btn"
-            type="button"
-            className={`btn-profile ${verifiedNick ? 'is-verified' : ''}`}
-            onClick={openProfileModal}
-          >
-            {verifiedNick ? `✓ ${verifiedNick}` : '👤 로그인'}
-          </button>
-          <button
-            id="mute-btn"
-            type="button"
-            className="btn-sound"
-            onClick={toggleMute}
-            aria-pressed={muted}
-          >
-            {muted ? '🔇 음소거' : '🔊 효과음'}
-          </button>
-        </div>
       </header>
 
       {/* Mobile 1-screen view toggle (hidden on desktop) */}
@@ -863,12 +867,12 @@ export default function App() {
               </div>
             ) : (
               <>
-                {phase === 'relay_between' && (
-                  <div className="relay-flash-banner">
-                    이전 종목 <strong>{formatStopwatchMs(lastStageMs)}</strong> 클리어! 다음은{' '}
-                    <strong>{activeChallenge.title}</strong> — START를 누르세요!
+                {phase === 'running' && actionDone && (
+                  <div className="action-done-cue" role="status" aria-live="polite">
+                    ✅ 미션 완료! 아래 <strong>STOP</strong> 버튼을 탁!! 👇
                   </div>
                 )}
+
                 <DeskActionStage
                   key={`${playTab}-${stageIndex}-${activeChallengeId}-${phase === 'running' ? 'run' : 'idle'}`}
                   challengeId={activeChallengeId}
@@ -877,20 +881,55 @@ export default function App() {
                   onComplete={handleActionComplete}
                   onRevert={handleActionRevert}
                 />
+
+                {(phase === 'ready' || phase === 'relay_between') && (
+                  <div className="stage-start-overlay" id="stage-start-overlay">
+                    {phase === 'relay_between' && (
+                      <div className="overlay-relay-badge">
+                        이전 종목 <strong>{formatStopwatchMs(lastStageMs)}</strong> 클리어! 다음: {activeChallenge.title}
+                      </div>
+                    )}
+                    <button
+                      id="stage-start-btn"
+                      type="button"
+                      className="btn-stage-start"
+                      disabled={startingApi}
+                      onClick={() => void handleStartStopwatch()}
+                    >
+                      <span className="btn-stage-start-icon" aria-hidden="true">
+                        ▶
+                      </span>
+                      <span>
+                        {startingApi
+                          ? '준비 중...'
+                          : phase === 'relay_between'
+                            ? `${stageIndex + 1}단계 시작!`
+                            : 'START! 도전 시작'}
+                      </span>
+                    </button>
+                    <div className="how-to-steps" aria-label="플레이 방법">
+                      <span className="how-step">① 시작</span>
+                      <span className="how-arrow" aria-hidden="true">→</span>
+                      <span className="how-step">② 미션 완료</span>
+                      <span className="how-arrow" aria-hidden="true">→</span>
+                      <span className="how-step how-step--stop">③ STOP 탁!</span>
+                    </div>
+                  </div>
+                )}
               </>
             )}
           </div>
 
-          <div className="stopwatch-console">
+          <div className={`stopwatch-console ${phase === 'running' && actionDone ? 'is-stop-ready' : ''}`}>
             <div className="stopwatch-lcd">
               <span className="lcd-caption">
                 {phase === 'running'
                   ? actionDone
-                    ? '미션 완료! 지금 STOP!'
+                    ? '완료! STOP 탁!'
                     : '측정 중...'
                   : phase === 'ceremony'
-                    ? 'DRAW CEREMONY!'
-                    : 'DESK STOPWATCH'}
+                    ? 'CEREMONY!'
+                    : 'STOPWATCH'}
               </span>
               <span className="lcd-digits" id="stopwatch-digits">
                 {formatStopwatchMs(phase === 'ready' ? 0 : elapsedMs)}
@@ -907,7 +946,7 @@ export default function App() {
                   handleStopStopwatch();
                 }}
               >
-                {actionDone ? 'STOP! 지금 탁!!' : 'STOP (아직 진행 중)'}
+                {actionDone ? '✅ STOP! 지금 탁!!' : 'STOP (미션 먼저 완료!)'}
               </button>
             ) : (
               <button
@@ -917,11 +956,15 @@ export default function App() {
                 disabled={startingApi || phase === 'ceremony'}
                 onClick={() => void handleStartStopwatch()}
               >
-                {startingApi
-                  ? '준비 중...'
-                  : phase === 'relay_between'
-                    ? `${stageIndex + 1}단계 START · 탁!`
-                    : 'START · 탁! (Space)'}
+                {startingApi ? (
+                  '준비 중...'
+                ) : phase === 'relay_between' ? (
+                  `${stageIndex + 1}단계 START · 탁!`
+                ) : (
+                  <>
+                    ▶ START · 도전 시작<span className="desktop-key-hint"> (Space)</span>
+                  </>
+                )}
               </button>
             )}
           </div>

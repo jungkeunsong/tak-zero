@@ -19,7 +19,12 @@
   border-bottom: 2px solid var(--ink);
 }
 
+.top-bar-primary {
+  display: contents;
+}
+
 .brand {
+  order: 1;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -2031,6 +2036,8 @@
   border: 1.5px solid var(--ink);
   border-radius: 999px;
   padding: 2px 9px;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .seo-guide-card[open] .seo-guide-summary::after {
@@ -2243,5 +2250,301 @@
   .pin-input {
     max-width: none;
     flex: 1 1 110px;
+  }
+}
+
+/* Desktop Header Flex Order */
+.mode-tabs {
+  order: 2;
+}
+
+.top-actions {
+  order: 3;
+}
+
+/* Center-Stage START Overlay & 3-Step Mini Guide */
+.stage-start-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  background: rgba(255, 250, 238, 0.76);
+  backdrop-filter: blur(2.5px);
+  -webkit-backdrop-filter: blur(2.5px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 16px;
+  text-align: center;
+}
+
+.overlay-relay-badge {
+  background: var(--sunny);
+  color: var(--ink);
+  border: 2px solid var(--ink);
+  box-shadow: var(--shadow-comic-sm);
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+
+.btn-stage-start {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  background: var(--coral);
+  color: #ffffff;
+  border: 3px solid var(--ink);
+  border-radius: 18px;
+  padding: 15px 28px;
+  font-size: 1.2rem;
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  box-shadow: 0 6px 0 var(--coral-dark), 0 12px 24px rgba(35, 28, 24, 0.22);
+  touch-action: manipulation;
+  animation: start-cta-float 1.6s ease-in-out infinite;
+  transition: transform 80ms ease, box-shadow 80ms ease;
+}
+
+.btn-stage-start:hover:not(:disabled) {
+  filter: brightness(1.04);
+}
+
+.btn-stage-start:active:not(:disabled) {
+  animation: none;
+  transform: translateY(4px);
+  box-shadow: 0 2px 0 var(--coral-dark);
+}
+
+.btn-stage-start:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+  animation: none;
+}
+
+.btn-stage-start-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.22);
+  font-size: 0.9rem;
+}
+
+@keyframes start-cta-float {
+  0%,
+  100% {
+    transform: translateY(0) scale(1);
+  }
+  50% {
+    transform: translateY(-2px) scale(1.025);
+  }
+}
+
+.how-to-steps {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  background: var(--surface-card);
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  padding: 5px 12px;
+  box-shadow: var(--shadow-comic-sm);
+}
+
+.how-step {
+  font-size: 0.74rem;
+  font-weight: 800;
+  color: var(--ink-soft);
+}
+
+.how-step--stop {
+  color: var(--mint);
+  font-weight: 900;
+}
+
+.how-arrow {
+  font-size: 0.72rem;
+  font-weight: 900;
+  color: var(--ink-muted);
+}
+
+/* Live Completion Banner inside Desk Mat */
+.action-done-cue {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 7;
+  background: var(--mint-bright);
+  color: #ffffff;
+  border: 2px solid var(--ink);
+  box-shadow: var(--shadow-comic-sm);
+  border-radius: 999px;
+  padding: 5px 14px;
+  font-size: 0.82rem;
+  font-weight: 900;
+  white-space: nowrap;
+  pointer-events: none;
+  animation: cue-bounce 520ms ease-in-out infinite alternate;
+}
+
+@keyframes cue-bounce {
+  from {
+    transform: translate(-50%, 0);
+  }
+  to {
+    transform: translate(-50%, 3px);
+  }
+}
+
+.stopwatch-console.is-stop-ready {
+  box-shadow: 0 0 0 4px hsla(156, 70%, 42%, 0.42), var(--shadow-comic);
+}
+
+/* Mobile 1-Screen Ergonomics & Sticky Stopwatch Bar */
+@media (max-width: 640px) {
+  .app-shell {
+    gap: 10px;
+    padding: 8px 10px calc(18px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .top-bar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    padding: 4px 0 10px;
+  }
+
+  .top-bar-primary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+  }
+
+  .brand {
+    gap: 8px;
+  }
+
+  .brand-badge {
+    font-size: 0.82rem;
+    padding: 5px 8px;
+  }
+
+  .brand-title {
+    font-size: 1.15rem;
+  }
+
+  .brand-sub {
+    display: none;
+  }
+
+  .sound-label {
+    display: none;
+  }
+
+  .btn-profile {
+    font-size: 0.74rem;
+    padding: 5px 9px;
+    max-width: 120px;
+  }
+
+  .btn-sound {
+    padding: 5px 9px;
+    font-size: 0.84rem;
+  }
+
+  .mode-tabs {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    width: 100%;
+    gap: 3px;
+    padding: 3px;
+  }
+
+  .mode-tab {
+    font-size: 0.73rem;
+    padding: 7px 4px;
+    white-space: nowrap;
+    text-align: center;
+  }
+
+  .mobile-view-switch {
+    margin-bottom: 0;
+  }
+
+  .mobile-pane-btn {
+    font-size: 0.8rem;
+    padding: 6px 8px;
+  }
+
+  .desk-column {
+    gap: 9px;
+  }
+
+  .challenge-header-card {
+    padding: 10px 12px;
+    gap: 6px;
+  }
+
+  .callout-title {
+    font-size: 1rem;
+  }
+
+  .challenge-instruction {
+    font-size: 0.8rem;
+  }
+
+  .desk-mat {
+    min-height: 248px;
+    padding: 12px;
+  }
+
+  .desk-prop-stage {
+    height: 224px;
+  }
+
+  .btn-stage-start {
+    font-size: 1.08rem;
+    padding: 13px 22px;
+  }
+
+  .desktop-key-hint {
+    display: none;
+  }
+
+  .stopwatch-console {
+    position: sticky;
+    bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+    z-index: 25;
+    grid-template-columns: 112px minmax(0, 1fr);
+    gap: 8px;
+    padding: 8px;
+  }
+
+  .stopwatch-lcd {
+    padding: 6px 8px;
+  }
+
+  .lcd-caption {
+    font-size: 0.62rem;
+  }
+
+  .lcd-digits {
+    font-size: 1.24rem;
+  }
+
+  .btn-slap {
+    font-size: 0.98rem;
+    padding: 12px 10px;
   }
 }
