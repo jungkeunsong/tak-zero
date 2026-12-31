@@ -449,6 +449,11 @@ export default function App() {
   const finalCeremony = ceremonyDraw ? evaluateCeremonyShapes(ceremonyDraw.shapes, avgStageMs) : null;
   const totalRelayScore = relaySpeedScore + (finalCeremony?.bonusScore ?? 0);
 
+  const timeAttackHours = today?.daily.cycleHours ?? 3;
+  const isSubDaily = timeAttackHours < 24;
+  const timeAttackTabLabel = isSubDaily ? `${timeAttackHours}시간 · 타임어택` : '일간 · 오늘의 종목';
+  const timeAttackRankPrefix = isSubDaily ? '타임어택' : '일간';
+
   const buildSharePayload = (): { card: ShareCardParams; shareUrl: string } | null => {
     if (!finalCeremony || !ceremonyDraw) return null;
     const shareUrl =
@@ -468,7 +473,7 @@ export default function App() {
         stroke: ceremonyDraw.strokes[0] ?? [],
         nickname: submitResult?.nickname || nickname.trim() || undefined,
         rankLabel: submitResult
-          ? `${playTab === 'daily_time_attack' ? '일간' : '주간'} #${submitResult.ranking.rank}위`
+          ? `${playTab === 'daily_time_attack' ? timeAttackRankPrefix : '주간'} #${submitResult.ranking.rank}위`
           : undefined,
         siteUrlLabel: window.location.host || 'TAK! 0.XX',
       },
@@ -529,7 +534,7 @@ export default function App() {
             className={`mode-tab ${playTab === 'daily_time_attack' ? 'is-active' : ''}`}
             onClick={() => handleTabChange('daily_time_attack')}
           >
-            일간 · 오늘의 종목
+            {timeAttackTabLabel}
           </button>
           <button
             id="tab-weekly"
@@ -663,7 +668,9 @@ export default function App() {
             ) : (
               <div className="daily-callout">
                 <span className="callout-badge">
-                  오늘의 공식 종목 · {activeChallenge.difficulty}
+                  {isSubDaily
+                    ? `${today?.daily.label ?? `${timeAttackHours}시간 라운드`} · ${activeChallenge.difficulty}`
+                    : `오늘의 공식 종목 · ${activeChallenge.difficulty}`}
                 </span>
                 <div className="callout-main">
                   <strong className="callout-title">{activeChallenge.title}</strong>
@@ -755,7 +762,7 @@ export default function App() {
                   <div className="verified-banner" id="verified-rank-banner">
                     <span className="verified-check">✓ 서버 궤적 검증 완료 · {submitResult.nickname}</span>
                     <strong className="verified-rank">
-                      {playTab === 'daily_time_attack' ? '일간' : '주간'} #{submitResult.ranking.rank}위
+                      {playTab === 'daily_time_attack' ? timeAttackRankPrefix : '주간'} #{submitResult.ranking.rank}위
                       <span> / {submitResult.ranking.totalPlayers}명</span>
                       {submitResult.ranking.isNewPersonalBest && (
                         <em className="new-pb-tag">신기록!</em>
@@ -927,6 +934,7 @@ export default function App() {
           loading={lbLoading}
           error={lbError}
           currentNickname={verifiedNick ?? nickname}
+          timeAttackHours={timeAttackHours}
           onModeChange={(m) => setLbMode(m)}
           onScopeChange={(s) => setLbScope(s)}
           onRefresh={() => void loadLeaderboard(lbMode, lbScope)}
@@ -946,7 +954,9 @@ export default function App() {
           <p>
             미션 완료 직후 <strong>한붓그리기(One-Stroke)</strong>로 동그라미(◯ 썬글라스), 왕관(^), 트로피(V),
             번개(⚡), 마이크(━), 소용돌이(🌀 UFO)를 이어 그리면 여러 세레모니 아이템이 한 번에 합체 소환됩니다.
-            일간 랭킹은 매일 자정(00:00 KST), 주간 5종 릴레이 랭킹은 매주 월요일 자정에 자동 리셋됩니다.
+            {isSubDaily
+              ? ` 타임어택 랭킹은 ${timeAttackHours}시간마다 새 종목으로 자동 교체되며, 주간 5종 릴레이 랭킹은 매주 월요일 자정(KST)에 리셋됩니다.`
+              : ' 일간 랭킹은 매일 자정(00:00 KST), 주간 5종 릴레이 랭킹은 매주 월요일 자정에 자동 리셋됩니다.'}
           </p>
           <div className="seo-challenge-links" aria-label="22종 종목 바로가기">
             {CHALLENGE_LIST.map((id) => {
@@ -1007,8 +1017,8 @@ export default function App() {
                       ? authInfo.status === 'verified'
                         ? `다시 오셨네요! ${
                             authInfo.dailyBestMs !== null
-                              ? `오늘 최고 ${formatStopwatchMs(authInfo.dailyBestMs)}`
-                              : '오늘 첫 기록에 도전해보세요!'
+                              ? `${isSubDaily ? '이번 라운드' : '오늘'} 최고 ${formatStopwatchMs(authInfo.dailyBestMs)}`
+                              : `${isSubDaily ? '이번 라운드' : '오늘'} 첫 기록에 도전해보세요!`
                           }${
                             authInfo.weeklyBestScore !== null
                               ? ` · 주간 ${authInfo.weeklyBestScore.toLocaleString()} PTS`

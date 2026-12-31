@@ -10,7 +10,7 @@ import {
   type GameMode,
   type StageRunPayload,
 } from '../shared/challenges.ts';
-import { getDailyPeriodInfo, getWeeklyPeriodInfo } from '../server/periods.ts';
+import { getDailyPeriodInfo, getWeeklyPeriodInfo, normalizeTimeAttackHours } from '../server/periods.ts';
 import { D1TakDatabase, sha256Hex, type D1DatabaseLike } from './db.ts';
 
 export interface AssetsFetcherLike {
@@ -22,6 +22,7 @@ export interface WorkerEnv {
   ASSETS?: AssetsFetcherLike;
   SEED_DEMO?: string;
   CORS_ORIGINS?: string;
+  TIME_ATTACK_HOURS?: string;
 }
 
 function isValidMode(v: unknown): v is GameMode {
@@ -173,6 +174,7 @@ export async function handleWorkerRequest(
   }
 
   const seedDemo = env.SEED_DEMO === 'true';
+  const timeAttackHours = normalizeTimeAttackHours(env.TIME_ATTACK_HOURS);
   const currentMs = nowProvider();
 
   if (pathname === '/api/health' && request.method === 'GET') {
@@ -183,6 +185,7 @@ export async function handleWorkerRequest(
         dbBound: Boolean(env.DB),
         serverTime: new Date(currentMs).toISOString(),
         seedDemo,
+        timeAttackHours,
       },
       200,
       corsHeaders,
@@ -190,7 +193,7 @@ export async function handleWorkerRequest(
   }
 
   if (pathname === '/api/today' && request.method === 'GET') {
-    const daily = getDailyPeriodInfo(currentMs);
+    const daily = getDailyPeriodInfo(currentMs, timeAttackHours);
     const weekly = getWeeklyPeriodInfo(currentMs);
     const dailyChallengeId = getDailyChallengeId(daily.periodKey);
     const prevDailyChallengeId = getDailyChallengeId(daily.previousPeriodKey);
@@ -231,7 +234,7 @@ export async function handleWorkerRequest(
   }
 
   const db = new D1TakDatabase(env.DB);
-  await db.ensureReady({ seedDemo, nowMs: currentMs });
+  await db.ensureReady({ seedDemo, nowMs: currentMs, timeAttackHours });
 
   if (pathname === '/api/auth/login' && request.method === 'POST') {
     let body: Record<string, unknown> = {};
@@ -280,6 +283,7 @@ export async function handleWorkerRequest(
       nickname,
       pin,
       nowMs: currentMs,
+      timeAttackHours,
     });
 
     if (!auth.ok) {
@@ -312,7 +316,7 @@ export async function handleWorkerRequest(
       return jsonResponse({ error: 'INVALID_MODE', message: '지원하지 않는 모드입니다.' }, 400, corsHeaders);
     }
 
-    const daily = getDailyPeriodInfo(currentMs);
+    const daily = getDailyPeriodInfo(currentMs, timeAttackHours);
     const weekly = getWeeklyPeriodInfo(currentMs);
     const periodKey = mode === 'daily_time_attack' ? daily.periodKey : weekly.periodKey;
     const challenges: ChallengeId[] =
@@ -432,6 +436,7 @@ export async function handleWorkerRequest(
         nickname,
         pin,
         nowMs: currentMs,
+        timeAttackHours,
       });
       if (!auth.ok) {
         return jsonResponse({ error: auth.code, message: auth.message }, 401, corsHeaders);
@@ -543,7 +548,10 @@ export async function handleWorkerRequest(
       );
     }
 
-    const info = modeParam === 'daily_time_attack' ? getDailyPeriodInfo(currentMs) : getWeeklyPeriodInfo(currentMs);
+    const info =
+      modeParam === 'daily_time_attack'
+        ? getDailyPeriodInfo(currentMs, timeAttackHours)
+        : getWeeklyPeriodInfo(currentMs);
     const activePeriodKey = scopeParam === 'previous' ? info.previousPeriodKey : info.periodKey;
     const entries = await db.getLeaderboard(modeParam, activePeriodKey, limit);
     const challengeId = modeParam === 'daily_time_attack' ? getDailyChallengeId(activePeriodKey) : null;
@@ -554,6 +562,7 @@ export async function handleWorkerRequest(
         scope: scopeParam,
         periodKey: activePeriodKey,
         periodLabel: scopeParam === 'previous' ? info.previousLabel : info.label,
+        cycleHours: info.cycleHours ?? null,
         challengeId,
         challengeTitle: challengeId ? CHALLENGES[challengeId].title : '5종 연속 릴레이',
         nextResetAt: info.nextResetAt,

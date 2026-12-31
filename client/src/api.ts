@@ -20,6 +20,7 @@ export interface TodayResponse {
     label: string;
     previousLabel: string;
     nextResetAt: string;
+    cycleHours?: number;
     challengeId: ChallengeId;
     challenge: ChallengeDef;
     previousChallengeId: ChallengeId;
@@ -81,6 +82,7 @@ export interface LeaderboardResponse {
   scope: 'current' | 'previous';
   periodKey: string;
   periodLabel: string;
+  cycleHours?: number | null;
   challengeId: ChallengeId | null;
   challengeTitle: string;
   nextResetAt: string;

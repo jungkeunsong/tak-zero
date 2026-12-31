@@ -18,6 +18,7 @@
     }
   ],
   "vars": {
-    "SEED_DEMO": "false"
+    "SEED_DEMO": "false",
+    "TIME_ATTACK_HOURS": "3"
   }
 }

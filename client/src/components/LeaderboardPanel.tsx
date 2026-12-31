@@ -9,6 +9,7 @@ interface LeaderboardPanelProps {
   loading: boolean;
   error: string | null;
   currentNickname: string;
+  timeAttackHours?: number;
   onModeChange: (mode: GameMode) => void;
   onScopeChange: (scope: 'current' | 'previous') => void;
   onRefresh: () => void;
@@ -38,6 +39,7 @@ export function LeaderboardPanel({
   loading,
   error,
   currentNickname,
+  timeAttackHours = 3,
   onModeChange,
   onScopeChange,
   onRefresh,
@@ -52,9 +54,12 @@ export function LeaderboardPanel({
   const isDaily = mode === 'daily_time_attack';
   const meLower = currentNickname.trim().toLowerCase();
   const syncedData = data && data.mode === mode && data.scope === scope ? data : null;
+  const activeHours = (isDaily && syncedData?.cycleHours) || timeAttackHours;
+  const isSubDaily = activeHours < 24;
+  const timeAttackLabel = isSubDaily ? `${activeHours}시간 · 타임어택` : '일간 · 오늘의 종목';
 
   return (
-    <aside className="leaderboard-panel" aria-label="일간 및 주간 랭킹 보드">
+    <aside className="leaderboard-panel" aria-label="타임어택 및 주간 랭킹 보드">
       <div className="panel-header">
         <div>
           <h2 className="panel-title">실시간 랭킹</h2>
@@ -62,7 +67,9 @@ export function LeaderboardPanel({
             {syncedData
               ? `${syncedData.periodLabel} · ${syncedData.challengeTitle}`
               : isDaily
-                ? '일간 오늘의 종목 · 0.001초 타임어택'
+                ? isSubDaily
+                  ? `${activeHours}시간 라운드 · 0.001초 타임어택`
+                  : '일간 오늘의 종목 · 0.001초 타임어택'
                 : '주간 5종 릴레이 · 합산 스코어'}
           </p>
         </div>
@@ -88,7 +95,7 @@ export function LeaderboardPanel({
             className={`seg-btn ${isDaily ? 'is-active' : ''}`}
             onClick={() => onModeChange('daily_time_attack')}
           >
-            일간 · 오늘의 종목
+            {timeAttackLabel}
           </button>
           <button
             id="lb-tab-weekly"
@@ -122,11 +129,11 @@ export function LeaderboardPanel({
               className={`mini-btn ${scope === 'previous' ? 'is-active' : ''}`}
               onClick={() => onScopeChange('previous')}
             >
-              지난 기록
+              {isDaily && isSubDaily ? '직전 라운드' : '지난 기록'}
             </button>
           </div>
           <span className="reset-chip" id="lb-reset-timer">
-            {isDaily ? '자정 리셋 ' : '월요일 리셋 '}
+            {isDaily ? (isSubDaily ? '다음 종목 ' : '자정 리셋 ') : '월요일 리셋 '}
             <strong>{formatCountdown(syncedData?.nextResetAt ?? data?.nextResetAt, nowMs)}</strong>
           </span>
         </div>

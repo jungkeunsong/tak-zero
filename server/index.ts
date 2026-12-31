@@ -16,7 +16,7 @@ import {
   type StageRunPayload,
 } from '../shared/challenges.ts';
 import { TakDatabase, hashPlayerToken } from './db.ts';
-import { getDailyPeriodInfo, getWeeklyPeriodInfo } from './periods.ts';
+import { getDailyPeriodInfo, getWeeklyPeriodInfo, normalizeTimeAttackHours } from './periods.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -25,6 +25,7 @@ export interface CreateAppOptions {
   dbPath?: string;
   seedInitialData?: boolean;
   corsOrigins?: string[];
+  timeAttackHours?: number;
   nowProvider?: () => number;
 }
 
@@ -61,10 +62,12 @@ export function createApp(options: CreateAppOptions = {}) {
     options.seedInitialData !== undefined
       ? options.seedInitialData
       : process.env.SEED_DEMO !== 'false';
+  const timeAttackHours = normalizeTimeAttackHours(options.timeAttackHours ?? process.env.TIME_ATTACK_HOURS);
   const now = options.nowProvider ?? (() => Date.now());
   const db = new TakDatabase(dbPath, {
     seedInitialData,
     nowMs: now(),
+    timeAttackHours,
   });
 
   const configuredOrigins =
@@ -111,12 +114,13 @@ export function createApp(options: CreateAppOptions = {}) {
       ok: true,
       serverTime: new Date(currentMs).toISOString(),
       seedDemo: seedInitialData,
+      timeAttackHours,
     });
   });
 
   app.get('/api/today', (_req, res) => {
     const currentMs = now();
-    const daily = getDailyPeriodInfo(currentMs);
+    const daily = getDailyPeriodInfo(currentMs, timeAttackHours);
     const weekly = getWeeklyPeriodInfo(currentMs);
     const dailyChallengeId = getDailyChallengeId(daily.periodKey);
     const prevDailyChallengeId = getDailyChallengeId(daily.previousPeriodKey);
@@ -178,6 +182,7 @@ export function createApp(options: CreateAppOptions = {}) {
       nickname,
       pin,
       nowMs: now(),
+      timeAttackHours,
     });
 
     if (!auth.ok) {
@@ -208,7 +213,7 @@ export function createApp(options: CreateAppOptions = {}) {
     }
 
     const currentMs = now();
-    const daily = getDailyPeriodInfo(currentMs);
+    const daily = getDailyPeriodInfo(currentMs, timeAttackHours);
     const weekly = getWeeklyPeriodInfo(currentMs);
 
     const periodKey = mode === 'daily_time_attack' ? daily.periodKey : weekly.periodKey;
@@ -313,6 +318,7 @@ export function createApp(options: CreateAppOptions = {}) {
         nickname,
         pin,
         nowMs: currentMs,
+        timeAttackHours,
       });
       if (!auth.ok) {
         res.status(401).json({ error: auth.code, message: auth.message });
@@ -413,7 +419,10 @@ export function createApp(options: CreateAppOptions = {}) {
     }
 
     const currentMs = now();
-    const info = modeParam === 'daily_time_attack' ? getDailyPeriodInfo(currentMs) : getWeeklyPeriodInfo(currentMs);
+    const info =
+      modeParam === 'daily_time_attack'
+        ? getDailyPeriodInfo(currentMs, timeAttackHours)
+        : getWeeklyPeriodInfo(currentMs);
     const activePeriodKey = scopeParam === 'previous' ? info.previousPeriodKey : info.periodKey;
     const entries = db.getLeaderboard(modeParam, activePeriodKey, limit);
     const challengeId = modeParam === 'daily_time_attack' ? getDailyChallengeId(activePeriodKey) : null;
@@ -423,6 +432,7 @@ export function createApp(options: CreateAppOptions = {}) {
       scope: scopeParam,
       periodKey: activePeriodKey,
       periodLabel: scopeParam === 'previous' ? info.previousLabel : info.label,
+      cycleHours: info.cycleHours ?? null,
       challengeId,
       challengeTitle: challengeId ? CHALLENGES[challengeId].title : '5종 연속 릴레이',
       nextResetAt: info.nextResetAt,

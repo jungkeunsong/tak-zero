@@ -175,13 +175,13 @@ export class D1TakDatabase {
     this.db = db;
   }
 
-  public async ensureReady(options: { seedDemo: boolean; nowMs: number }): Promise<void> {
+  public async ensureReady(options: { seedDemo: boolean; nowMs: number; timeAttackHours?: number }): Promise<void> {
     let initPromise = initializedDbs.get(this.db as unknown as object);
     if (!initPromise) {
       initPromise = (async () => {
         await this.db.batch(SCHEMA_STATEMENTS.map((sql) => this.db.prepare(sql)));
         if (options.seedDemo) {
-          await this.seedIfEmpty(options.nowMs);
+          await this.seedIfEmpty(options.nowMs, options.timeAttackHours);
         }
       })().catch((err) => {
         initializedDbs.delete(this.db as unknown as object);
@@ -192,13 +192,13 @@ export class D1TakDatabase {
     await initPromise;
   }
 
-  private async seedIfEmpty(nowMs: number): Promise<void> {
+  private async seedIfEmpty(nowMs: number, timeAttackHours?: number): Promise<void> {
     const countRow = await this.db
       .prepare('SELECT COUNT(*) AS cnt FROM leaderboard_entries')
       .first<{ cnt: number }>();
     if ((countRow?.cnt ?? 0) > 0) return;
 
-    const daily = getDailyPeriodInfo(nowMs);
+    const daily = getDailyPeriodInfo(nowMs, timeAttackHours);
     const weekly = getWeeklyPeriodInfo(nowMs);
     const todayChallenge = getDailyChallengeId(daily.periodKey);
     const prevChallenge = getDailyChallengeId(daily.previousPeriodKey);
@@ -352,11 +352,12 @@ export class D1TakDatabase {
     nickname: string;
     pin: string;
     nowMs: number;
+    timeAttackHours?: number;
   }): Promise<WorkerPlayerAuthOutcome> {
     const lower = params.nickname.toLowerCase();
     const pinHash = await hashPin(lower, params.pin);
     const nowIso = new Date(params.nowMs).toISOString();
-    const dailyKey = getDailyPeriodInfo(params.nowMs).periodKey;
+    const dailyKey = getDailyPeriodInfo(params.nowMs, params.timeAttackHours).periodKey;
     const weeklyKey = getWeeklyPeriodInfo(params.nowMs).periodKey;
 
     const existing = await this.db

@@ -91,14 +91,32 @@ test('Profanity filter blocks inappropriate Korean/English terms while allowing 
   assert.equal(containsProfanity('F_u_c_k'), true);
 });
 
-test('22 challenges roster and balanced 5-pack Weekly Relay + KST midnight resets', () => {
+test('22 challenges roster and balanced 5-pack Weekly Relay + KST 3-hour and 24-hour resets', () => {
   assert.equal(CHALLENGE_LIST.length, 22);
 
-  const beforeMidnight = Date.parse('2026-12-13T14:59:59.000Z');
-  const afterMidnight = Date.parse('2026-12-13T15:00:00.000Z');
+  const beforeMidnight = Date.parse('2026-12-13T14:59:59.000Z'); // 23:59:59 KST
+  const afterMidnight = Date.parse('2026-12-13T15:00:00.000Z'); // 00:00:00 KST
 
-  const d1 = getDailyPeriodInfo(beforeMidnight);
-  const d2 = getDailyPeriodInfo(afterMidnight);
+  // Default 3-hour Time Attack rounds
+  const s1 = getDailyPeriodInfo(beforeMidnight);
+  const s2 = getDailyPeriodInfo(afterMidnight);
+  assert.equal(s1.cycleHours, 3);
+  assert.equal(s1.periodKey, '2026-12-13-H21');
+  assert.equal(s2.periodKey, '2026-12-14-H00');
+  assert.equal(s2.previousPeriodKey, '2026-12-13-H21');
+
+  // 22 consecutive 3-hour rounds cover all 22 unique challenges with zero back-to-back repeats
+  const seen = new Set<string>();
+  for (let i = 0; i < 22; i++) {
+    const slotInfo = getDailyPeriodInfo(afterMidnight + i * 3 * 60 * 60 * 1000, 3);
+    seen.add(getDailyChallengeId(slotInfo.periodKey));
+  }
+  assert.equal(seen.size, 22);
+
+  // Configurable 24-hour daily mode remains fully supported
+  const d1 = getDailyPeriodInfo(beforeMidnight, 24);
+  const d2 = getDailyPeriodInfo(afterMidnight, 24);
+  assert.equal(d1.cycleHours, 24);
   assert.equal(d1.periodKey, '2026-12-13');
   assert.equal(d2.periodKey, '2026-12-14');
   assert.equal(d2.previousPeriodKey, '2026-12-13');
@@ -114,7 +132,7 @@ test('22 challenges roster and balanced 5-pack Weekly Relay + KST midnight reset
     relay.map((id) => CHALLENGES[id].pack),
     ['desk', 'desk_plus', 'snack', 'combo', 'hard'],
   );
-  assert.ok(getDailyChallengeId(d2.periodKey));
+  assert.ok(getDailyChallengeId(s2.periodKey));
 });
 
 test('API lifecycle: profanity filter, nickname anti-impersonation, one-stroke multi-summon, and weekly relay', async () => {

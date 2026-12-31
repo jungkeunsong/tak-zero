@@ -1,7 +1,19 @@
 export type RankingPeriod = 'daily' | 'weekly';
 
 const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
-const DAY_MS = 24 * 60 * 60 * 1000;
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
+const VALID_CYCLE_HOURS = new Set([1, 2, 3, 4, 6, 8, 12, 24]);
+
+export const DEFAULT_TIME_ATTACK_HOURS = 3;
+
+export function normalizeTimeAttackHours(raw: unknown): number {
+  const num = typeof raw === 'number' ? raw : Number(raw);
+  if (Number.isInteger(num) && VALID_CYCLE_HOURS.has(num)) {
+    return num;
+  }
+  return DEFAULT_TIME_ATTACK_HOURS;
+}
 
 export interface PeriodInfo {
   period: RankingPeriod;
@@ -11,6 +23,7 @@ export interface PeriodInfo {
   previousLabel: string;
   startsAt: string;
   nextResetAt: string;
+  cycleHours?: number;
 }
 
 function pad2(n: number): string {
@@ -45,27 +58,60 @@ function getIsoWeekParts(shifted: Date): { isoYear: number; isoWeek: number; mon
   return { isoYear, isoWeek, mondayUtcMs };
 }
 
-export function getDailyPeriodInfo(nowMs: number = Date.now()): PeriodInfo {
+export function getDailyPeriodInfo(
+  nowMs: number = Date.now(),
+  cycleHoursInput: number = DEFAULT_TIME_ATTACK_HOURS,
+): PeriodInfo {
+  const cycleHours = normalizeTimeAttackHours(cycleHoursInput);
   const shifted = toKstShiftedDate(nowMs);
   const year = shifted.getUTCFullYear();
   const month = shifted.getUTCMonth();
   const day = shifted.getUTCDate();
 
-  const startsAtMs = kstMidnightToUtcMs(year, month, day);
-  const nextResetAtMs = startsAtMs + DAY_MS;
-  const prevShifted = toKstShiftedDate(startsAtMs - DAY_MS);
+  if (cycleHours === 24) {
+    const startsAtMs = kstMidnightToUtcMs(year, month, day);
+    const nextResetAtMs = startsAtMs + DAY_MS;
+    const prevShifted = toKstShiftedDate(startsAtMs - DAY_MS);
 
-  const periodKey = `${year}-${pad2(month + 1)}-${pad2(day)}`;
-  const previousPeriodKey = `${prevShifted.getUTCFullYear()}-${pad2(prevShifted.getUTCMonth() + 1)}-${pad2(prevShifted.getUTCDate())}`;
+    const periodKey = `${year}-${pad2(month + 1)}-${pad2(day)}`;
+    const previousPeriodKey = `${prevShifted.getUTCFullYear()}-${pad2(prevShifted.getUTCMonth() + 1)}-${pad2(prevShifted.getUTCDate())}`;
+
+    return {
+      period: 'daily',
+      periodKey,
+      previousPeriodKey,
+      label: `${month + 1}월 ${day}일 · 오늘의 종목`,
+      previousLabel: `${prevShifted.getUTCMonth() + 1}월 ${prevShifted.getUTCDate()}일 · 어제 종목`,
+      startsAt: new Date(startsAtMs).toISOString(),
+      nextResetAt: new Date(nextResetAtMs).toISOString(),
+      cycleHours: 24,
+    };
+  }
+
+  const slotHour = Math.floor(shifted.getUTCHours() / cycleHours) * cycleHours;
+  const nextSlotHour = slotHour + cycleHours;
+  const startsAtMs = kstMidnightToUtcMs(year, month, day) + slotHour * HOUR_MS;
+  const nextResetAtMs = startsAtMs + cycleHours * HOUR_MS;
+
+  const prevShifted = toKstShiftedDate(startsAtMs - cycleHours * HOUR_MS);
+  const prevYear = prevShifted.getUTCFullYear();
+  const prevMonth = prevShifted.getUTCMonth();
+  const prevDay = prevShifted.getUTCDate();
+  const prevSlotHour = Math.floor(prevShifted.getUTCHours() / cycleHours) * cycleHours;
+  const prevNextSlotHour = prevSlotHour + cycleHours;
+
+  const periodKey = `${year}-${pad2(month + 1)}-${pad2(day)}-H${pad2(slotHour)}`;
+  const previousPeriodKey = `${prevYear}-${pad2(prevMonth + 1)}-${pad2(prevDay)}-H${pad2(prevSlotHour)}`;
 
   return {
     period: 'daily',
     periodKey,
     previousPeriodKey,
-    label: `${month + 1}월 ${day}일 · 오늘의 종목`,
-    previousLabel: `${prevShifted.getUTCMonth() + 1}월 ${prevShifted.getUTCDate()}일 · 어제 종목`,
+    label: `${month + 1}/${day} ${pad2(slotHour)}:00~${pad2(nextSlotHour)}:00 라운드`,
+    previousLabel: `${prevMonth + 1}/${prevDay} ${pad2(prevSlotHour)}:00~${pad2(prevNextSlotHour)}:00 라운드`,
     startsAt: new Date(startsAtMs).toISOString(),
     nextResetAt: new Date(nextResetAtMs).toISOString(),
+    cycleHours,
   };
 }
 

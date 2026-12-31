@@ -81,7 +81,7 @@ export function hashPin(nicknameLower: string, pin: string): string {
 export class TakDatabase {
   public readonly db: DatabaseSync;
 
-  constructor(dbPath: string, options?: { seedInitialData?: boolean; nowMs?: number }) {
+  constructor(dbPath: string, options?: { seedInitialData?: boolean; nowMs?: number; timeAttackHours?: number }) {
     if (dbPath !== ':memory:') {
       fs.mkdirSync(path.dirname(dbPath), { recursive: true });
     }
@@ -91,7 +91,7 @@ export class TakDatabase {
     this.initSchema();
 
     if (options?.seedInitialData !== false) {
-      this.seedIfEmpty(options?.nowMs ?? Date.now());
+      this.seedIfEmpty(options?.nowMs ?? Date.now(), options?.timeAttackHours);
     }
   }
 
@@ -166,11 +166,11 @@ export class TakDatabase {
     `);
   }
 
-  private seedIfEmpty(nowMs: number): void {
+  private seedIfEmpty(nowMs: number, timeAttackHours?: number): void {
     const cnt = (this.db.prepare('SELECT COUNT(*) AS cnt FROM leaderboard_entries').get() as { cnt: number }).cnt;
     if (cnt > 0) return;
 
-    const daily = getDailyPeriodInfo(nowMs);
+    const daily = getDailyPeriodInfo(nowMs, timeAttackHours);
     const weekly = getWeeklyPeriodInfo(nowMs);
     const todayChallenge = getDailyChallengeId(daily.periodKey);
     const prevChallenge = getDailyChallengeId(daily.previousPeriodKey);
@@ -304,11 +304,12 @@ export class TakDatabase {
     nickname: string;
     pin: string;
     nowMs: number;
+    timeAttackHours?: number;
   }): PlayerAuthOutcome {
     const lower = params.nickname.toLowerCase();
     const pinHash = hashPin(lower, params.pin);
     const nowIso = new Date(params.nowMs).toISOString();
-    const dailyKey = getDailyPeriodInfo(params.nowMs).periodKey;
+    const dailyKey = getDailyPeriodInfo(params.nowMs, params.timeAttackHours).periodKey;
     const weeklyKey = getWeeklyPeriodInfo(params.nowMs).periodKey;
 
     const existing = this.db

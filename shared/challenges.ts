@@ -408,6 +408,20 @@ function hashString(input: string): number {
 }
 
 export function getDailyChallengeId(dailyKey: string): ChallengeId {
+  // For sub-daily slot keys (YYYY-MM-DD-HXX), walk a coprime stride (7) across all 22 challenges
+  // so consecutive rounds never repeat and rotate across all 5 themed packs evenly.
+  const slotMatch = /^(\d{4})-(\d{2})-(\d{2})-H(\d{2})$/.exec(dailyKey);
+  if (slotMatch) {
+    const year = Number(slotMatch[1]);
+    const month = Number(slotMatch[2]) - 1;
+    const day = Number(slotMatch[3]);
+    const hour = Number(slotMatch[4]);
+    const dayIndex = Math.floor(Date.UTC(year, month, day) / 86_400_000);
+    const slotIndex = dayIndex * 8 + Math.floor(hour / 3);
+    const idx = ((slotIndex * 7 + 3) % CHALLENGE_LIST.length + CHALLENGE_LIST.length) % CHALLENGE_LIST.length;
+    return CHALLENGE_LIST[idx];
+  }
+
   const hash = hashString(`daily:${dailyKey}`);
   return CHALLENGE_LIST[hash % CHALLENGE_LIST.length];
 }
